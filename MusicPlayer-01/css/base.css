@@ -1,0 +1,36 @@
+*{
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    font-family: "helvetica", "calibri", "ubuntu", sans-serif;
+}
+
+button{
+    cursor: pointer;
+    padding: 5px;
+    border: none;
+    font-size: 1.25rem;
+    background: var(--theme-color-soft);
+    color: var(--theme-on-color);
+    border-radius: 5px;
+    transition: background-color 0.2s ease, color 0.2s ease, opacity 0.2s ease;
+}
+
+button:hover{
+    background: var(--theme-color-strong);
+    color: var(--theme-on-color);
+}
+
+button:focus-visible{
+    outline: 2px solid var(--theme-on-color);
+    outline-offset: 2px;
+}
+
+button:disabled{
+    cursor: default;
+    opacity: 0.45;
+}
+
+button i{
+    pointer-events: none;
+}

@@ -1,0 +1,16 @@
+.music-player-wrapper header{
+    font-weight: bold;
+    max-height: 90px;
+    padding: 10px;
+    border-radius: 10px;
+}
+
+header.actions button{
+    background: var(--theme-color-soft);
+    color: var(--theme-on-color);
+}
+
+header.actions button:hover{
+    background: var(--theme-color-strong);
+    color: var(--theme-on-color);
+}

@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aurora Glass Music Player</title>
+    <link href="https://cdn.jsdelivr.net/npm/remixicon@4.9.0/fonts/remixicon.css" rel="stylesheet">
+    <link rel="stylesheet" href="css/main.css">
+    <script type="module" src="js/app.js" defer></script>
+</head>
+<body>
+    <div class="music-player-wrapper">
+        <header class="actions">
+            <div class="group-btn">
+                <button class="playlist" id="togglePlaylist" type="button" aria-label="Open playlist" aria-expanded="false" title="Playlist">
+                    <i class="ri-play-list-2-line"></i>
+                </button>
+            </div>
+        </header>
+        <div class="profile">
+            <div class="cover">
+                <div class="cover-image">
+                    <i class="icon ri-music-line"></i>
+                </div>
+            </div>
+            <div class="details">
+                <span class="genre">Genre</span>
+                <h2 class="title">Title</h2>
+                <span class="artist">Artist</span>
+            </div>
+        </div>
+        <div class="lyrics-wrap">
+            <div class="lyrics" id="lyrics"></div>
+        </div>
+        <div class="controls">
+            <div class="progress-status">
+                <div class="progress-bar" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                    <span class="progress"></span>
+                </div>
+                <div class="control-options">
+                    <div class="time-taken">
+                        0:00
+                    </div>
+                    <div class="group-btn">
+                        <button class="previous" id="playPrevious" type="button" aria-label="Previous track" title="Previous">
+                            <i class="ri-skip-left-line"></i>
+                        </button>
+                        <button class="repeat" id="repeatSong" type="button" aria-label="Repeat off" aria-pressed="false" title="Repeat: off">
+                            <i class="ri-repeat-2-line"></i>
+                        </button>
+                        <button class="play-pause" id="togglePlay" type="button" aria-label="Play" title="Play">
+                            <i class="ri-play-line"></i>
+                        </button>
+
+                        <button class="next" id="playNext" type="button" aria-label="Next track" title="Next">
+                            <i class="ri-skip-right-line"></i>
+                        </button>
+                    </div>
+                    <div class="total-time">0:00</div>
+                </div>
+            </div>
+        </div>
+        <aside class="playlist-panel" id="playlistPanel" aria-hidden="true" aria-label="Playlist">
+            <div class="playlist-header">
+                <h3>Playlist</h3>
+                <div class="playlist-actions">
+                    <button id="clearPlaylist" type="button" aria-label="Clear playlist" title="Clear playlist" disabled>
+                        <i class="ri-delete-bin-line"></i>
+                    </button>
+                    <button id="closePlaylist" type="button" aria-label="Close playlist" title="Close playlist">
+                        <i class="ri-close-line"></i>
+                    </button>
+                </div>
+            </div>
+            <ul class="playlist-list" id="playlistList"></ul>
+        </aside>
+    </div>
+    <audio id="player" preload="metadata" hidden></audio>
+</body>
+</html>

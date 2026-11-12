@@ -1,0 +1,16 @@
+:root{
+    --theme-color: #575757;
+    --theme-color-strong: #3e3e3e;
+    --theme-color-soft: #6b6b6b;
+    --theme-on-color: #ffffff;
+    --theme-on-color-muted: #f5f5f5;
+    --theme-on-accent: #ffffff;
+    --main-bg: #f0f0f0;
+    --main-bg-trans: #f0f0f050;
+    --alt-bg: #575757;
+    --text-color: #aaa;
+    --text-color-dark: #333;
+    --alt-bg-trans: #b3b3b350;
+    --dark-bg-trans: #33333350;
+    --text-color-light: #eee;
+}

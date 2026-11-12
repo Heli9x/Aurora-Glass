@@ -1,0 +1,31 @@
+@import url("base.css");
+@import url("theme.css");
+@import url("header.css");
+@import url("profile.css");
+@import url("lyrics.css");
+@import url("controls.css");
+@import url("playlist.css");
+
+body{
+    background-color: var(--main-bg);
+    background-image: radial-gradient(circle, var(--main-bg), var(--alt-bg));
+    background-repeat: no-repeat;
+    background-size: cover;
+    height: 100vh;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 20px;
+}
+
+.music-player-wrapper{
+    position: relative;
+    overflow: hidden;
+    color: var(--theme-on-color);
+    background: var(--theme-color);
+    padding: 10px;
+    border-radius: 5px;
+    max-height: 550px;
+    max-width: 370px;
+    transition: background-color 0.3s ease, color 0.3s ease;
+}
