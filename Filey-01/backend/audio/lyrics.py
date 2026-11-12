@@ -162,6 +162,36 @@ def from_lrc(text):
     return validate_rows(rows)
 
 
+def _one_line(value):
+    return ' '.join(str(value or '').replace('\r', ' ').split())
+
+
+def _lrc_time(seconds):
+    centiseconds = int(round(max(0.0, float(seconds)) * 100))
+    minutes, remainder = divmod(centiseconds, 6000)
+    whole_seconds, fraction = divmod(remainder, 100)
+    return f'{minutes:02d}:{whole_seconds:02d}.{fraction:02d}'
+
+
+def to_lrc(rows, title='', artist='', album='', duration=None):
+    """Render stored rows as standard LRC text with metadata tags."""
+    lines = []
+    for tag, value in (('ti', title), ('ar', artist), ('al', album)):
+        value = _one_line(value).replace('[', '(').replace(']', ')')
+        if value:
+            lines.append(f'[{tag}:{value}]')
+    if duration:
+        lines.append(f'[length:{_lrc_time(duration)}]')
+    for text, _, delay in validate_rows(rows or []):
+        lines.append(f'[{_lrc_time(delay)}]{_one_line(text)}')
+    return '\n'.join(lines)
+
+
+def to_text(rows):
+    """Render stored rows as plain lyric lines without timing."""
+    return '\n'.join(_one_line(text) for text, _, _ in validate_rows(rows or []))
+
+
 _NUMBER = r"""["']?(?P<%s>[-+]?(?:\d+\.?\d*|\.\d+))["']?"""
 _ROW = re.compile(
     r"""[\[(]\s*(?:"(?P<dq>[^\n]*?)"|'(?P<sq>[^\n]*?)')\s*,\s*"""

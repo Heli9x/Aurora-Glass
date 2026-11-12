@@ -1,7 +1,5 @@
 import { probeDuration } from './duration.js';
-import { detectFormat, estimateRows, normalizeSource } from './lyrics.js';
-
-const DEFAULT_SPEED = 0.08;
+import { DEFAULT_SPEED, detectFormat, estimateRows, normalizeSource, toLyricaRows } from './lyrics.js';
 
 function el(tag, props = {}, children = []){
     const node = document.createElement(tag);
@@ -87,7 +85,8 @@ export class AudioEditor {
         };
         const panels = {};
         panels.song = el('div', { class: 'wiz-panel' }, [
-            text('artist', 'Artist'), text('album', 'Album'), text('year', 'Release year', '', 'number')
+            text('name', 'Title'), text('artist', 'Artist'), text('album', 'Album'),
+            text('year', 'Release year', '', 'number')
         ]);
         panels.style = el('div', { class: 'wiz-panel' }, [
             text('genre', 'Genre', 'For example Pop, Rock, Lo-fi'),
@@ -217,7 +216,10 @@ export class AudioEditor {
         this.coverPreview.hidden = !src;
         this.coverPlaceholder.hidden = Boolean(src);
         this.coverClear.hidden = !src;
-        if (src) this.coverPreview.src = src;
+        if (src){
+            this.coverPreview.crossOrigin = 'use-credentials';
+            this.coverPreview.src = src;
+        }
     }
 
     // -- lyrics -------------------------------------------------------------
@@ -278,12 +280,7 @@ export class AudioEditor {
     }
 
     convert(source){
-        const { lines } = normalizeSource(source, 'auto', { duration: this.duration });
-        return lines.map((line) => [
-            line.text,
-            Number.isFinite(line.charDuration) ? line.charDuration : DEFAULT_SPEED,
-            Math.round(line.start * 1000) / 1000
-        ]);
+        return toLyricaRows(source, 'auto', { duration: this.duration });
     }
 
     async importPasted(){
@@ -292,6 +289,12 @@ export class AudioEditor {
         await this.durationReady;
         const labels = { json: 'lyrics JSON', lrc: 'LRC', text: 'plain text' };
         try {
+            if (detectFormat(source) === 'lrc'){
+                const { title, artist, album } = normalizeSource(source);
+                for (const [key, value] of Object.entries({ name: title, artist, album })){
+                    if (value) this.inputs[key].value = value;
+                }
+            }
             const rows = this.convert(source);
             if (!rows.length){
                 this.setStatus('No lyric lines found. Check the format: ["line", speed, delay] rows, LRC, or plain lines.');

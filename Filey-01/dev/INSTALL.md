@@ -7,6 +7,7 @@ media library platform) on a Debian-based Linux system.
 
 - `install.sh` — interactive installer script (fresh install)
 - `update.sh` — interactive updater script (upgrades an existing install)
+- `install_helpers.sh` — shared installer and updater functions
 - `app/` — the Filey application (backend, static frontend, server)
 
 ## Requirements
@@ -34,13 +35,16 @@ media library platform) on a Debian-based Linux system.
    - **Port** — the TCP port Filey listens on (default `9100`).
    - **Install as a systemd service** — if yes, Filey starts automatically on boot and can be managed with `systemctl`.
    - **Start now** — start Filey immediately after installation.
+   - **Administrator username and password** — requested only if the storage
+     has no enabled administrator. The password is entered twice without echo.
 
 The installer will:
 - Install required system packages (`python3`, `python3-venv`, `python3-pip`, `ffmpeg`).
 - Create the target user if it doesn't already exist.
 - Copy the application into the installation directory and create a Python virtual environment with the required dependencies.
-- Create the media storage directory and write the initial platform configuration.
-- Write `/etc/filey/filey.env` with a one-time `FILEY_SETUP_TOKEN` and print first-admin instructions.
+- Create the media storage directory and initial platform configuration if needed.
+- Preserve existing accounts or create the first administrator interactively.
+- Write `/etc/filey/filey.env` with the chosen settings.
 - Optionally register and enable a `filey.service` systemd unit.
 
 ## After installation
@@ -49,33 +53,10 @@ Open `http://<server-ip>:<port>` (default port `9100`) in a browser.
 
 ### First administrator account
 
-Filey has no open registration. Until an administrator exists, the web UI shows
-**Setup required** and protected API routes return `503 setup required`.
-
-Create the first admin in one of two ways:
-
-**From a terminal on the server** (the password is prompted and not echoed):
-
-```bash
-cd /opt/filey
-sudo -u <service-user> env FILEY_STORAGE_DIR=<storage-dir> \
-  .venv/bin/python3 -m backend.auth create-admin <username>
-sudo systemctl restart filey
-```
-
-**With the one-time setup token** printed by `install.sh` (also stored as
-`FILEY_SETUP_TOKEN` in `/etc/filey/filey.env`):
-
-```bash
-curl -X POST http://127.0.0.1:9100/api/auth/setup \
-  -H 'Content-Type: application/json' \
-  -d '{"token":"<setup-token>","username":"admin","password":"choose-a-strong-password"}'
-```
-
-The setup endpoint only works while no admin exists. After the admin is created,
-remove `FILEY_SETUP_TOKEN` from `/etc/filey/filey.env` and restart Filey
-(`sudo systemctl restart filey`). Then sign in and add further accounts under
-**Settings → Users**.
+Filey has no open registration. The installer creates the first administrator
+before starting Filey, unless an enabled administrator already exists. It will
+not overwrite a damaged account database. Sign in with the existing or newly
+created administrator and add further accounts under **Settings → Users**.
 
 ### Accounts and roles
 
@@ -222,6 +203,31 @@ From the installation directory:
 ./stop.sh    # stops a running server bound to the configured port
 ```
 
+### Local UI and split testing
+
+From the application directory, the following foreground modes are available:
+
+```bash
+./start.sh -aio  # combined app; also the default when no option is given
+./start.sh -ui   # local UI preview with mock data; no Filey backend required
+./start.sh -s    # separate local UI and API processes, using real storage
+```
+
+The UI-only preview requires Python 3, listens only on `127.0.0.1:9200`, and
+accepts any non-empty username and password. Its labeled mock library is
+read-only: uploads, edits, media playback, and other unsupported operations
+return an error; no Filey storage or accounts are changed.
+
+Split mode requires the project virtual environment and the same administrator
+account and storage configuration as the combined app. It listens on
+`127.0.0.1:9200` for the UI and `127.0.0.1:9101` for the API, with a local
+same-origin proxy for API requests. Override the ports using `FILEY_UI_PORT`
+and `FILEY_API_PORT`. Both preview modes bind to loopback only and are intended
+for development, not as production HTTPS deployments. Do not run split mode and
+another Filey server against the same storage simultaneously.
+
+Press Ctrl-C to stop foreground modes, or use `./stop.sh` from another terminal.
+
 ### HTTPS with a reverse proxy
 
 Run Filey behind Caddy or nginx that terminates TLS and forwards to
@@ -258,17 +264,17 @@ To apply a newer release package to a system that already has Filey installed:
 
 `update.sh` will:
 - Stop the running service (systemd, or a foreground process via `stop.sh`).
-- Back up the current application code to `<install-dir>.bak-<timestamp>` (media storage is never touched).
-- Copy in the new `server.py`, `backend/`, `static/`, `index.html`, `requirements.txt`, `start.sh`, `stop.sh`.
+- Back up the current application code to `<install-dir>.bak-<timestamp>`.
+- Copy in the new `server.py`, `backend/`, `static/`, `index.html`, `requirements.txt`, `start.sh`, `stop.sh`, and `dev_server.py`.
 - Upgrade Python dependencies in the existing virtual environment.
 - Re-apply `render`/`video` group access for GPU (VAAPI) transcoding.
+- Create the first administrator interactively if the recorded storage has no
+  enabled administrator; preserve existing accounts.
 - Restart the service (or relaunch it in the foreground).
-- Print first-admin instructions when upgrading from a pre-v3.2.0 install.
 
-After upgrading to v3.2.0, create the first admin as described in
-[First administrator account](#first-administrator-account), then add client
-accounts under **Settings → Users**. Existing media, categories, and caches are
-not changed.
+If the storage path was not recorded by an earlier installer, the updater
+warns that it could not check administrator setup. Existing media, categories,
+and caches are not changed.
 
 ## Uninstalling
 

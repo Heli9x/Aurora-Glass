@@ -68,6 +68,7 @@ ROUTE_PERMISSIONS = {
     'set_cover': 'files.edit',
     'delete_cover': 'files.edit',
     'get_lyrics': 'files.read',
+    'get_lyrics_transcript': 'files.read',
     'set_lyrics': 'files.edit',
     'preview_file': 'files.read',
     'download_file': 'files.read',
@@ -550,6 +551,8 @@ def _cookie_secure():
     configured = _truthy(os.environ.get('FILEY_COOKIE_SECURE'))
     if configured is not None:
         return configured
+    if _truthy(os.environ.get('FILEY_CROSS_ORIGIN')) is True:
+        return True
     return request.is_secure
 
 
@@ -589,7 +592,9 @@ def init_app(app, storage_dir):
     app.session_interface = _DynamicSecretSessionInterface(store)
     app.config.update(
         SESSION_COOKIE_HTTPONLY=True,
-        SESSION_COOKIE_SAMESITE='Lax',
+        SESSION_COOKIE_SAMESITE=(
+            'None' if _truthy(os.environ.get('FILEY_CROSS_ORIGIN')) is True else 'Lax'
+        ),
         SESSION_COOKIE_SECURE=False,
         PERMANENT_SESSION_LIFETIME=timedelta(
             hours=_env_int('FILEY_SESSION_HOURS', 12)
@@ -687,4 +692,3 @@ def main(argv=None):
         return create_admin_cli(args.username, args.storage_dir)
     parser.error('unknown command')
     return 2
-

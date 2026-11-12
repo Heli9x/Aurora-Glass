@@ -1,63 +1,178 @@
 .guide {
-    max-width: 760px;
+    width: 100%;
+    max-width: 1000px;
     margin: 0 auto;
     padding: 4px 0 8px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    align-items: start;
+    gap: 14px;
 }
-.gallery-content.list-view.full-width .guide { max-width: none; }
 
 .guide-section {
+    min-width: 0;
     border: 1px solid var(--line);
     border-radius: 14px;
     background: var(--soft);
     overflow: hidden;
 }
 
-.guide-section[open] {
-    background: var(--soft);
-}
-
 .guide-summary {
-    display: flex;
+    width: 100%;
+    min-height: 180px;
+    display: grid;
+    grid-template-columns: 58px minmax(0, 1fr) auto;
+    grid-template-rows: auto 1fr;
     align-items: center;
-    gap: 10px;
-    padding: 13px 16px;
+    gap: 16px 14px;
+    padding: 22px;
+    border: 0;
+    background: transparent;
     cursor: pointer;
-    list-style: none;
-    user-select: none;
     color: var(--ink);
-    font-weight: 600;
-}
-
-.guide-summary::-webkit-details-marker {
-    display: none;
-}
-
-.guide-summary i:first-child {
-    color: var(--accent);
-    font-size: 1.25rem;
-}
-
-.guide-chevron {
-    margin-left: auto;
-    color: var(--muted);
-    transition: transform 0.2s ease;
-}
-
-.guide-section[open] .guide-chevron {
-    transform: rotate(90deg);
+    text-align: left;
+    font: inherit;
 }
 
 .guide-summary:hover {
     background: color-mix(in srgb, var(--soft) 92%, var(--ink) 8%);
 }
 
-.guide-body {
-    padding: 2px 16px 14px;
+.guide-summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -4px;
+    border-radius: 14px;
+}
+
+.guide-icon {
+    grid-column: 1;
+    grid-row: 1;
+    color: var(--accent);
+    font-size: 3.25rem;
+    line-height: 1;
+    text-align: center;
+}
+
+.guide-heading {
+    grid-column: 2;
+    grid-row: 1;
     display: grid;
-    gap: 10px;
+    gap: 12px;
+    min-width: 0;
+}
+
+.guide-title {
+    font-size: 1.1rem;
+    font-weight: 600;
+    line-height: 1.25;
+}
+
+.guide-hints {
+    display: flex;
+    gap: 8px;
+    color: var(--ink);
+}
+
+.guide-hints i {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    background: var(--glass);
+    font-size: 1rem;
+}
+
+.guide-description {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    align-self: start;
+    color: var(--muted);
+    font-size: 0.88rem;
+    line-height: 1.5;
+}
+
+.guide-chevron {
+    grid-column: 3;
+    grid-row: 1;
+    color: var(--muted);
+}
+
+.guide-dialog {
+    position: fixed;
+    inset: 0;
+    width: min(100% - 32px, 560px);
+    max-height: min(80vh, 700px);
+    margin: auto;
+    padding: 28px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    color: var(--ink);
+    background: var(--surface);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, .4);
+    overflow-y: auto;
+}
+
+.guide-dialog::backdrop {
+    background: rgba(0, 0, 0, .65);
+    backdrop-filter: blur(8px);
+}
+
+.guide-dialog-close {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 0;
+    border-radius: 50%;
+    color: var(--ink);
+    background: var(--soft);
+    font-size: 18px;
+}
+
+.guide-dialog-close:hover {
+    color: var(--accent-dark);
+    background: var(--accent);
+}
+
+.guide-dialog-close:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.guide-dialog-header {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding-right: 32px;
+    margin-bottom: 24px;
+}
+
+.guide-dialog-icon {
+    flex: none;
+    color: var(--accent);
+    font-size: 3rem;
+    line-height: 1;
+}
+
+.guide-dialog-header h2 {
+    margin: 0 0 8px;
+    font-size: 1.3rem;
+}
+
+.guide-dialog-description {
+    margin: 0;
+    color: var(--muted);
+    font-size: .9rem;
+    line-height: 1.5;
+}
+
+.guide-body {
+    display: grid;
+    gap: 14px;
 }
 
 .guide-row {
@@ -73,10 +188,12 @@
 }
 
 .guide-text {
+    min-width: 0;
     margin: 0;
     color: var(--ink);
     font-size: 0.9rem;
     line-height: 1.5;
+    overflow-wrap: anywhere;
 }
 
 .guide-row-title {
@@ -89,4 +206,10 @@
     content: ' — ';
     font-weight: 400;
     color: var(--muted);
+}
+
+@media (max-width: 480px) {
+    .guide-dialog { padding: 22px; max-height: calc(100dvh - 32px); }
+    .guide-dialog-header { align-items: flex-start; }
+    .guide-dialog-icon { font-size: 2.4rem; }
 }

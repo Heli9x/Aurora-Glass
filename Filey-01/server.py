@@ -1,3 +1,4 @@
+import io
 import os
 import re
 import secrets
@@ -18,6 +19,7 @@ from backend.library.media import AUDIO_FILTERS, MediaLibrary
 from backend.photos.service import PhotoService
 
 BASE_DIR = Path(__file__).resolve().parent
+API_ONLY = os.environ.get('FILEY_API_ONLY', '').strip().lower() in {'1', 'true', 'yes', 'on'}
 fallback_storage = BASE_DIR / 'backend-data'
 
 preferred_storage = os.environ.get('FILEY_STORAGE_DIR', '')
@@ -64,7 +66,7 @@ from backend.video.hls_project26 import (
 )
 from backend.library.migrate import migrate_caches, preview_caches
 from backend.core.paths import native_media_roots
-app = Flask(__name__, static_folder=str(BASE_DIR), static_url_path='')
+app = Flask(__name__, static_folder=None if API_ONLY else str(BASE_DIR), static_url_path='')
 if os.environ.get('FILEY_TRUST_PROXY', '').strip().lower() in {'1', 'true', 'yes', 'on'}:
     from werkzeug.middleware.proxy_fix import ProxyFix
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
@@ -76,6 +78,10 @@ def configure_cors(flask_app):
         for origin in os.environ.get('FILEY_CORS_ORIGINS', '').split(',')
         if origin.strip()
     ]
+    if API_ONLY and (not origins or any('*' in origin for origin in origins)):
+        raise RuntimeError(
+            'FILEY_API_ONLY requires explicit origins in FILEY_CORS_ORIGINS'
+        )
     if origins:
         CORS(flask_app, origins=origins, supports_credentials=True)
 
@@ -195,6 +201,8 @@ def hls_settings_payload():
 
 @app.get('/')
 def index():
+    if API_ONLY:
+        return jsonify({'status': 'ok', 'service': 'Filey API'})
     index_path = BASE_DIR / 'index.html'
     if index_path.exists():
         return send_from_directory(BASE_DIR, 'index.html')
@@ -823,6 +831,23 @@ def get_lyrics(file_id):
     if rows is None:
         return jsonify({'error': 'music file not found'}), 404
     return jsonify({'lyrics': rows, 'format': 'text-speed-delay', 'duration': audio.duration(file_id)})
+
+
+@app.get('/api/files/<file_id>/lyrics/transcript')
+@auth.require('files.read')
+def get_lyrics_transcript(file_id):
+    try:
+        transcript = audio.transcript(file_id, request.args.get('format', 'json'))
+    except ValueError as error:
+        return jsonify({'error': str(error)}), 400
+    if not transcript:
+        return jsonify({'error': 'music file not found'}), 404
+    return send_file(
+        io.BytesIO(transcript['content'].encode('utf-8')),
+        mimetype=transcript['mimetype'],
+        as_attachment=True,
+        download_name=transcript['filename'],
+    )
 
 
 @app.put('/api/files/<file_id>/lyrics')

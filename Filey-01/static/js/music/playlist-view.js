@@ -150,6 +150,7 @@ export class PlaylistView {
         cover.appendChild(coverIcon);
         if (track.cover) {
             const image = document.createElement('img');
+            image.crossOrigin = 'use-credentials';
             image.src = track.cover;
             image.alt = '';
             image.loading = 'lazy';

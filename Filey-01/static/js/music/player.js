@@ -18,6 +18,10 @@ function stripExtension(name){
     return String(name || '').replace(/\.[^.\\/]+$/, '').trim();
 }
 
+function stripAudioExtension(name){
+    return String(name || '').replace(/\.(?:mp3|wav|ogg|oga|opus|flac|m4a|aac|wma|aiff?)$/i, '');
+}
+
 export function toTrack(file, apiBase = '/api'){
     const stem = stripExtension(file?.name || file?.originalName || 'Unknown title') || 'Unknown title';
     const parts = stem.split(/\s+-\s+/);
@@ -35,7 +39,7 @@ export function toTrack(file, apiBase = '/api'){
         lyrics: { lines: [] },
         hasLyrics: Boolean(file?.hasLyrics),
         file,
-        duration: 0,
+        duration: Number(file?.duration) > 0 ? Number(file.duration) : 0,
         themeColor: DEFAULT_THEME_COLOR
     };
 }
@@ -70,6 +74,16 @@ export class FileyMusicPlayer {
                     <button class="playlist" id="fileyTogglePlaylist" type="button" aria-label="Open playlist" aria-expanded="false" title="Playlist">
                         <i class="ri-play-list-2-line"></i>
                     </button>
+                    <div class="transcript">
+                        <button class="download-transcript" id="fileyDownloadTranscript" type="button" aria-label="Download transcript" aria-haspopup="menu" aria-expanded="false" title="Download transcript" disabled>
+                            <i class="ri-download-2-line"></i>
+                        </button>
+                        <div class="transcript-menu" id="fileyTranscriptMenu" role="menu" hidden>
+                            <button type="button" role="menuitem" data-format="json"><i class="ri-braces-line"></i> JSON</button>
+                            <button type="button" role="menuitem" data-format="lrc"><i class="ri-file-music-line"></i> LRC</button>
+                            <button type="button" role="menuitem" data-format="txt"><i class="ri-file-text-line"></i> Plain text</button>
+                        </div>
+                    </div>
                 </div>
             </header>
             <div class="profile">
@@ -152,6 +166,22 @@ export class FileyMusicPlayer {
         this.wrapper.querySelector('#fileyEditTrack').addEventListener('click', () => {
             const track = this.playlist?.current ?? this.currentTrack;
             if (track?.file) this.editor.open(track.file);
+        });
+        this.transcriptButton = this.wrapper.querySelector('#fileyDownloadTranscript');
+        this.transcriptMenu = this.wrapper.querySelector('#fileyTranscriptMenu');
+        this.transcriptButton.addEventListener('click', (event) => {
+            event.stopPropagation();
+            this._toggleTranscriptMenu();
+        });
+        this.transcriptMenu.addEventListener('click', (event) => {
+            const option = event.target.closest('[data-format]');
+            if (option) this._downloadTranscript(option.dataset.format);
+        });
+        document.addEventListener('click', (event) => {
+            if (!event.target.closest('.transcript')) this._closeTranscriptMenu();
+        });
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') this._closeTranscriptMenu();
         });
 
         this.lyrics = new Lyrics({
@@ -259,6 +289,54 @@ export class FileyMusicPlayer {
         }
     }
 
+    _toggleTranscriptMenu(){
+        const open = this.transcriptMenu.hidden;
+        this.transcriptMenu.hidden = !open;
+        this.transcriptButton.setAttribute('aria-expanded', String(open));
+    }
+
+    _closeTranscriptMenu(){
+        if (!this.transcriptMenu || this.transcriptMenu.hidden) return;
+        this.transcriptMenu.hidden = true;
+        this.transcriptButton.setAttribute('aria-expanded', 'false');
+    }
+
+    _setTranscriptAvailable(track){
+        const available = Boolean(track?.id && track?.hasLyrics);
+        this.transcriptButton.disabled = !available;
+        this.transcriptButton.title = available ? 'Download transcript' : 'No transcript available';
+        if (!available) this._closeTranscriptMenu();
+    }
+
+    async _downloadTranscript(format){
+        const track = this.playlist?.current ?? this.currentTrack;
+        if (!track?.id || !this.apiFetch) return;
+        this._closeTranscriptMenu();
+        try {
+            const response = await this.apiFetch(`${this.apiBase}/files/${track.id}/lyrics/transcript?format=${encodeURIComponent(format)}`);
+            if (!response.ok){
+                const data = await response.json().catch(() => ({}));
+                throw new Error(data.error || 'Transcript is not available');
+            }
+            const blob = await response.blob();
+            const extension = { json: 'json', lrc: 'lrc', txt: 'txt' }[format] || 'txt';
+            const stem = stripAudioExtension(track.file?.originalName || track.title)
+                .replace(/[\\/:*?"<>|]+/g, '_').trim() || 'transcript';
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `${stem}.${extension}`;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 0);
+            showNotify(`Transcript downloaded as ${extension.toUpperCase()}`);
+        } catch (error){
+            console.error('Could not download transcript', error);
+            showNotify(error.message || 'Could not download transcript');
+        }
+    }
+
     minimize(){
         if (this.fullscreen) this.setFullscreen(false);
         this.playlistView?.close();
@@ -352,6 +430,7 @@ export class FileyMusicPlayer {
     _handleTrackChange(track, index, reason){
         if (!track){
             this.currentTrack = null;
+            this._setTranscriptAvailable(null);
             this._syncDock();
             this.controls?.stop();
             this.profile?.clear();
@@ -362,6 +441,7 @@ export class FileyMusicPlayer {
         }
 
         this.currentTrack = track;
+        this._setTranscriptAvailable(track);
         this._syncDock();
         this.profile?.setTrack(track);
         this.theme?.applyTrack(track);
@@ -391,6 +471,7 @@ export class FileyMusicPlayer {
         Object.assign(track, { artist: updated.artist, genre: updated.genre, cover: updated.cover, file,
             hasLyrics: updated.hasLyrics, lyrics: { lines: [] } });
         if (track.cover) track.cover += `?v=${Date.now()}`;
+        this._setTranscriptAvailable(track);
         this.profile?.setTrack(track);
         this.lyrics?.load(track.lyrics);
         this._loadTrackLyrics(track);

@@ -188,7 +188,7 @@ export async function extractDominantColor(url) {
 
     try {
         const image = new Image();
-        image.crossOrigin = 'anonymous';
+        image.crossOrigin = 'use-credentials';
         image.decoding = 'async';
         image.src = key;
         await new Promise((resolve, reject) => {

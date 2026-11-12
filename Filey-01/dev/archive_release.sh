@@ -32,8 +32,8 @@ ZIP_PATH="$DEV_DIR/$ZIP_NAME"
 
 trap 'rm -rf "$STAGE_DIR"' EXIT
 
-if [ ! -f "$PROJECT_DIR/install.sh" ]; then
-    echo "error: install.sh not found at project root" >&2
+if [ ! -f "$PROJECT_DIR/deploy/combined/install.sh" ]; then
+    echo "error: combined installer not found under deploy/combined" >&2
     exit 1
 fi
 
@@ -45,15 +45,19 @@ cp -a "$PROJECT_DIR/static" "$STAGE_DIR/app/"
 cp -a "$PROJECT_DIR/index.html" "$STAGE_DIR/app/"
 cp -a "$PROJECT_DIR/requirements.txt" "$STAGE_DIR/app/"
 cp -a "$PROJECT_DIR/start.sh" "$STAGE_DIR/app/"
+cp -a "$PROJECT_DIR/dev_server.py" "$STAGE_DIR/app/"
 cp -a "$PROJECT_DIR/stop.sh" "$STAGE_DIR/app/"
+find "$STAGE_DIR/app" -type d -name __pycache__ -prune -exec rm -rf {} +
+find "$STAGE_DIR/app" -type f \( -name '*.pyc' -o -name '*.pyo' \) -delete
 
 echo ">> Staging installer"
-cp -a "$PROJECT_DIR/install.sh" "$STAGE_DIR/"
-cp -a "$PROJECT_DIR/update.sh" "$STAGE_DIR/"
+cp -a "$PROJECT_DIR/deploy/combined/install.sh" "$STAGE_DIR/"
+cp -a "$PROJECT_DIR/deploy/combined/update.sh" "$STAGE_DIR/"
+cp -a "$PROJECT_DIR/deploy/common/install_helpers.sh" "$STAGE_DIR/"
 
 echo ">> Creating $ZIP_PATH"
 rm -f "$ZIP_PATH"
-(cd "$STAGE_DIR" && zip -r -q "$ZIP_PATH" install.sh update.sh app)
+(cd "$STAGE_DIR" && zip -r -q "$ZIP_PATH" install.sh update.sh install_helpers.sh app)
 
 echo ">> Copying documentation beside the archive"
 if [ -f "$RELEASE_DIR/INSTALL.md" ]; then

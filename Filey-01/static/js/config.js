@@ -1,4 +1,4 @@
-const API_BASE = '/api';
+const API_BASE = String(window.FILEY_API_BASE || '/api').replace(/\/+$/, '');
 
 const authState = {
     user: null,
@@ -26,7 +26,7 @@ async function apiFetch(path, options = {}){
     const skipAuthHandling = options.skipAuthHandling === true;
     const opts = { ...options };
     delete opts.skipAuthHandling;
-    opts.credentials = opts.credentials || 'same-origin';
+    opts.credentials = opts.credentials || 'include';
     const method = String(opts.method || 'GET').toUpperCase();
     const headers = new Headers(opts.headers || {});
     if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && authState.csrfToken){

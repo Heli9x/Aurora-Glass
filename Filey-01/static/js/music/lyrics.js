@@ -1,4 +1,5 @@
-const DEFAULT_META = { title: '', artist: '', offset: 0 };
+const DEFAULT_META = { title: '', artist: '', album: '', offset: 0 };
+export const DEFAULT_SPEED = 0.08;
 
 function clamp(value, min, max) {
     return Math.min(max, Math.max(min, value));
@@ -29,13 +30,23 @@ function normalizeLines(lines, meta = {}) {
 }
 
 export function fromLyrica(rows) {
-    return normalizeLines(rows.map((row) => {
-        const [text, speed, delay] = row;
-        const charDuration = Number(speed);
-        const start = Number(delay);
-        const end = Number.isFinite(charDuration)
-            ? start + String(text ?? '').trim().length * charDuration
-            : undefined;
+    if (!Array.isArray(rows) || rows.length > 2000) {
+        throw new Error('Lyrics must be a list of at most 2000 rows.');
+    }
+    return normalizeLines(rows.map((row, index) => {
+        if (!Array.isArray(row) || row.length !== 3 || typeof row[0] !== 'string') {
+            throw new Error(`Line ${index + 1} must have text, speed and delay.`);
+        }
+        const [rawText, rawSpeed, rawDelay] = row;
+        const text = rawText.replace(/\r/g, '').trim();
+        const charDuration = Number(rawSpeed);
+        const start = Number(rawDelay);
+        const charCount = [...text].length;
+        if (!Number.isFinite(charDuration) || charDuration <= 0
+            || !Number.isFinite(start) || start < 0 || charCount > 500) {
+            throw new Error(`Line ${index + 1} has invalid text, speed or delay.`);
+        }
+        const end = start + charCount * charDuration;
         return { text, start, end, charDuration };
     }));
 }
@@ -57,6 +68,7 @@ export function parseLRC(source) {
             const key = tag[1].toLowerCase();
             if (key === 'ti') meta.title = tag[2].trim();
             else if (key === 'ar') meta.artist = tag[2].trim();
+            else if (key === 'al') meta.album = tag[2].trim();
             return;
         }
 
@@ -80,7 +92,16 @@ export function parseLRC(source) {
         stamps.forEach((start) => entries.push({ start, text: lyric }));
     });
 
-    return normalizeLines(entries, meta);
+    entries.sort((a, b) => a.start - b.start);
+    const lines = entries.map((entry, index) => {
+        const next = entries[index + 1];
+        const window = next ? Math.max(0.5, next.start - entry.start) : 0;
+        const charDuration = next
+            ? Math.round(clamp(window * 0.8 / Math.max(1, [...entry.text].length), MIN_SPEED, MAX_SPEED) * 1000) / 1000
+            : DEFAULT_SPEED;
+        return { ...entry, charDuration };
+    });
+    return normalizeLines(lines, meta);
 }
 
 const LEAD_RATIO = 0.06;
@@ -203,6 +224,15 @@ export function normalizeSource(source, format = 'auto', { duration = 0 } = {}) 
             if (Array.isArray(source)) return normalizeLines(source);
             return normalizeLines(source.lines || [], source.meta || {});
     }
+}
+
+export function toLyricaRows(source, format = 'auto', options = {}) {
+    const { lines, offset = 0 } = normalizeSource(source, format, options);
+    return lines.map((line) => [
+        line.text,
+        Number.isFinite(line.charDuration) ? line.charDuration : DEFAULT_SPEED,
+        Math.round(Math.max(0, line.start - (Number(offset) || 0)) * 1000) / 1000
+    ]);
 }
 
 export function findActiveLine(lines, time) {

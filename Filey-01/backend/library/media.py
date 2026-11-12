@@ -171,6 +171,8 @@ class MediaLibrary:
         fields = {key: (overrides[key] if key in overrides else embedded.get(key)) or ''
                   for key in ('artist', 'album', 'genre', 'theme')}
         fields['year'] = (overrides['year'] if 'year' in overrides else embedded.get('year')) or None
+        duration = data.get('duration')
+        fields['duration'] = duration if isinstance(duration, (int, float)) and duration > 0 else None
         fields['hasCover'] = assets.get('cover') in ('user', 'embedded')
         fields['hasLyrics'] = assets.get('lyrics') in ('user', 'file', 'embedded')
         fields['embeddedTitle'] = embedded.get('title') or ''

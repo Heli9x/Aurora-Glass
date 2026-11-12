@@ -31,6 +31,7 @@ export class Profile {
 
         const image = document.createElement('img');
         image.className = 'cover-art';
+        image.crossOrigin = 'use-credentials';
         image.alt = title ? `${title} cover` : 'Cover';
         image.loading = 'lazy';
         image.decoding = 'async';

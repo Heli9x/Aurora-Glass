@@ -1,6 +1,6 @@
 # Filey API Reference
 
-Covers Filey v3.2.1. The source of truth is the route definitions in
+Covers Filey v3.2.2. The source of truth is the route definitions in
 `server.py` and `ROUTE_PERMISSIONS` in `backend/auth/__init__.py`.
 
 ## Conventions
@@ -14,6 +14,9 @@ Covers Filey v3.2.1. The source of truth is the route definitions in
 
 - Sign in with `POST /api/auth/login`. It sets a signed, HTTP-only session
   cookie and returns a `csrf_token`.
+- For a separately hosted UI, set an explicit `FILEY_CORS_ORIGINS` allow-list,
+  enable `FILEY_CROSS_ORIGIN=1`, and serve both apps over HTTPS. The backend
+  then uses credentialed CORS and `SameSite=None; Secure` session cookies.
 - Every `POST`, `PUT`, `PATCH` and `DELETE` (except login and setup) must send
   that token in an `X-CSRF-Token` header, otherwise `403 invalid csrf token`.
 - Unauthenticated requests get `401`; a missing permission gets `403`.
@@ -30,7 +33,7 @@ Covers Filey v3.2.1. The source of truth is the route definitions in
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/` | Serves the web app |
+| GET | `/` | Serves the web app in combined mode; API-only mode returns JSON service status |
 | GET | `/api/health` | `{status, service, platform_name, api_version}` |
 | GET | `/api/discovery` | `{name, service, platform_name, api_version, root, files_path}` |
 | POST | `/api/auth/login` | Body `{username, password}`. `200 {user, csrf_token}`, `401` bad credentials, `429` rate limited (`Retry-After`), `503` setup required |
@@ -64,11 +67,14 @@ A record:
   "mimeType": "audio/mpeg", "sizeBytes": 6967923, "timeAdded": "2026-11-05 16:03:31",
   "tags": [],
   "artist": "Cyber", "album": "Evening", "genre": "Electronic", "theme": "",
-  "year": 2026, "hasCover": true, "hasLyrics": false, "embeddedTitle": "Nowhere"
+  "year": 2026, "duration": 215.7, "hasCover": true, "hasLyrics": false, "embeddedTitle": "Nowhere"
 }
 ```
 
 The audio fields (`artist` ... `embeddedTitle`) appear on music records only.
+`duration` is the known track length in seconds, or `null` when it is not
+available. It is included in list and search records so clients can avoid
+probing each track in the browser.
 Filesystem paths are never returned.
 
 ### `GET /api/search?q=&type=&limit=`
@@ -122,13 +128,16 @@ embedded one goes back to following the file.
 | GET | `/api/files/{id}/cover` | `files.read` | Image, `404` when none |
 | PUT | `/api/files/{id}/cover` | `files.edit` | Multipart field `cover` or the raw image as the body. `{file}` |
 | DELETE | `/api/files/{id}/cover` | `files.edit` | Removes it (a rescan will not bring it back). `{file}` |
-| GET | `/api/files/{id}/lyrics` | `files.read` | `{lyrics: [[text, speed, delay], ...], format: "text-speed-delay"}` |
+| GET | `/api/files/{id}/lyrics` | `files.read` | `{lyrics: [[text, speed, delay], ...], format: "text-speed-delay", duration}` |
+| GET | `/api/files/{id}/lyrics/transcript` | `files.read` | Download lyrics as `?format=json` (default), `lrc` or `txt`. Sent as an attachment. `400` for an unknown format, `404` for a non-music/missing id |
 | PUT | `/api/files/{id}/lyrics` | `files.edit` | Body `{lyrics: [[...]]}` or `{text, format?}` (`auto`, plain text, LRC, JSON), or multipart `lyrics_file`. `{lyrics, file}` |
 | GET | `/api/library/audio/facets` | `files.read` | Distinct tag values: `{artist: [{value, count}], album, genre, theme, year}` |
 | POST | `/api/library/audio/rescan` | `library.manage` | Re-read embedded tags. `?force=true` rescans every track. `{success, scanned}` |
 
 Lyrics rows are `[text, speed, delay]`: `speed` is seconds per character and
-`delay` is the second the line starts.
+`delay` is the second the line starts. Transcript JSON contains the track
+metadata plus those rows; LRC includes `[ti:]`, `[ar:]`, `[al:]`, `[length:]`
+and timed lines; plain text contains only the lyric lines.
 
 ## Libraries (categories)
 

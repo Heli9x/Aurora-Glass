@@ -7,6 +7,7 @@ export function probeDuration(url) {
     if (!cache.has(url)) {
         cache.set(url, new Promise((resolve) => {
             const audio = new Audio();
+            audio.crossOrigin = 'use-credentials';
             const finish = (value) => {
                 audio.removeAttribute('src');
                 audio.load();

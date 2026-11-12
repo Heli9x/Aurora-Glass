@@ -41,6 +41,7 @@ class MediaPlayer {
 
         this.hlsOptions = {
             startPosition: 0,
+            xhrSetup: (xhr) => { xhr.withCredentials = true; },
             manifestLoadingTimeOut: 10000,
             manifestLoadingMaxRetry: 30,
             manifestLoadingRetryDelay: 2000,
@@ -73,6 +74,7 @@ class MediaPlayer {
             this.dialog.classList.add('photo-dialog');
             this.preview.replaceChildren();
             const img = document.createElement('img');
+            img.crossOrigin = 'use-credentials';
             img.src = previewUrl;
             img.alt = file.name;
             this.preview.appendChild(img);
@@ -93,6 +95,7 @@ class MediaPlayer {
         player.controls = true;
         player.playsinline = true;
         player.preload = 'metadata';
+        player.crossOrigin = 'use-credentials';
         if (canPlayNative) player.src = previewUrl;
         this.preview.replaceChildren(player);
         this.modal.open();

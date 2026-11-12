@@ -57,6 +57,16 @@ def _first(value):
     return value
 
 
+TRANSCRIPT_FORMATS = frozenset({'json', 'lrc', 'txt'})
+
+
+def _transcript_filename(name, extension):
+    stem = re.sub(r'\.(?:mp3|wav|ogg|oga|opus|flac|m4a|aac|wma|aiff?)$', '', str(name or ''),
+                  flags=re.IGNORECASE)
+    stem = re.sub(r'[^A-Za-z0-9._ -]+', '_', stem).strip(' .') or 'transcript'
+    return f'{stem[:120]}.{extension}'
+
+
 def _vorbis_cover(tags):
     """Ogg Vorbis/Opus/FLAC-in-Ogg store covers as base64 FLAC picture blocks."""
     try:
@@ -79,7 +89,10 @@ def _synced_lyrics(frames):
         for text, millis in frame.text:
             text = text.replace('\r', '').strip()
             if text:
-                lines.append(f'[{int(millis // 60000):02d}:{(millis % 60000) / 1000:05.2f}]{text}')
+                centiseconds = int(round(max(0, millis) / 10))
+                minutes, remainder = divmod(centiseconds, 6000)
+                seconds, fraction = divmod(remainder, 100)
+                lines.append(f'[{minutes:02d}:{seconds:02d}.{fraction:02d}]{text}')
         if lines:
             return '\n'.join(lines)
     return ''
@@ -282,6 +295,50 @@ class AudioService:
         if length:
             self.media.edit_pointer(file_id, lambda data: data.__setitem__('duration', length))
         return length
+
+    def transcript(self, file_id, fmt='json'):
+        """Return a downloadable transcript payload, or None when the track is unknown."""
+        record = self._music_record(file_id)
+        if not record:
+            return None
+        fmt = str(fmt or 'json').lower()
+        if fmt == 'text':
+            fmt = 'txt'
+        if fmt not in TRANSCRIPT_FORMATS:
+            raise ValueError('format must be one of: json, lrc, txt')
+        rows = self.get_lyrics(file_id) or []
+        title = record.get('name') or record.get('originalName') or ''
+        artist = record.get('artist') or ''
+        album = record.get('album') or ''
+        duration = self.duration(file_id)
+        if fmt == 'json':
+            content = json.dumps({
+                'id': file_id,
+                'title': title,
+                'artist': artist,
+                'album': album,
+                'year': record.get('year'),
+                'duration': duration,
+                'format': 'text-speed-delay',
+                'lyrics': rows,
+            }, ensure_ascii=False, indent=2) + '\n'
+            mimetype = 'application/json'
+            extension = 'json'
+        elif fmt == 'lrc':
+            content = lyrics_lib.to_lrc(rows, title=title, artist=artist, album=album, duration=duration)
+            content += '\n' if content else ''
+            mimetype = 'text/plain'
+            extension = 'lrc'
+        else:
+            content = lyrics_lib.to_text(rows)
+            content += '\n' if content else ''
+            mimetype = 'text/plain'
+            extension = 'txt'
+        return {
+            'content': content,
+            'mimetype': mimetype,
+            'filename': _transcript_filename(title, extension),
+        }
 
     def _store_lyrics(self, file_id, rows):
         path = self._lyrics_path(file_id)

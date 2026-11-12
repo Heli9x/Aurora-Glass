@@ -2,4 +2,9 @@ Filey-01.7z
 **/__pycache__/
 *.py[cod]
 .venv/
+Filey-01/.vscode/
 Filey-01/.filey-config.json
+Filey-01/backend-data/.filey-audit.log
+backend-data/
+Filey-01/release/filey-ui-release.zip
+Filey-01/release/filey-backend-release.zip

@@ -34,11 +34,19 @@ class Modal {
     }
 
     open(){
+        const fullscreenBackdrop = document.querySelector('.modal-backdrop.is-fullscreen');
+        const parent = fullscreenBackdrop && fullscreenBackdrop !== this.backdrop
+            ? fullscreenBackdrop
+            : document.body;
+        if (this.backdrop.parentElement !== parent) parent.appendChild(this.backdrop);
         this.backdrop.hidden = false;
     }
 
     close(){
         this.backdrop.hidden = true;
+        if (this.backdrop.parentElement !== document.body) {
+            document.body.appendChild(this.backdrop);
+        }
         if (typeof this.onClose === 'function') this.onClose();
     }
 

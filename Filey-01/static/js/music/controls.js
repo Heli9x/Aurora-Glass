@@ -81,6 +81,7 @@ export class Controls {
         }
 
         this.audio.pause();
+        this.audio.crossOrigin = 'use-credentials';
         this.audio.src = track.audio;
         this.audio.load();
         this._syncTime();

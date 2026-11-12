@@ -8,6 +8,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 APP_SRC="$SCRIPT_DIR/app"
+source "$SCRIPT_DIR/install_helpers.sh"
 
 if [[ $EUID -ne 0 ]]; then
     echo "This installer must be run as root, e.g.: sudo ./install.sh" >&2
@@ -99,25 +100,27 @@ python3 -m venv "$INSTALL_DIR/.venv"
 
 echo ">> Preparing storage directory $STORAGE_DIR"
 mkdir -p "$STORAGE_DIR"
-cat > "$STORAGE_DIR/.filey-config.json" <<EOF
-{
-  "platform_name": "$PLATFORM_NAME",
-  "storage_dir": "$STORAGE_DIR"
-}
-EOF
+if [[ ! -e "$STORAGE_DIR/.filey-config.json" ]]; then
+    python3 - "$STORAGE_DIR/.filey-config.json" "$PLATFORM_NAME" "$STORAGE_DIR" <<'PY'
+import json
+import sys
+with open(sys.argv[1], 'x', encoding='utf-8') as config:
+    json.dump({'platform_name': sys.argv[2], 'storage_dir': sys.argv[3]}, config, indent=2)
+    config.write('\n')
+PY
+else
+    echo ">> Preserving existing storage configuration."
+fi
 
 chown -R "$SERVICE_USER:$SERVICE_USER" "$INSTALL_DIR" "$STORAGE_DIR"
 
-SETUP_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+filey_setup_admin "$INSTALL_DIR" "$STORAGE_DIR" "$SERVICE_USER"
 
 echo ">> Writing environment file /etc/filey/filey.env"
 mkdir -p /etc/filey
 cat > /etc/filey/filey.env <<EOF
 FILEY_PORT=$PORT
 FILEY_STORAGE_DIR=$STORAGE_DIR
-# One-time token for POST /api/auth/setup. Remove this line once the first
-# administrator exists, then restart Filey.
-FILEY_SETUP_TOKEN=$SETUP_TOKEN
 # Accounts and sessions:
 #FILEY_SESSION_HOURS=12
 #FILEY_LOGIN_MAX_ATTEMPTS=5
@@ -190,22 +193,4 @@ echo " Installation complete."
 echo " Access Filey at: http://<this-machine-ip>:$PORT"
 echo "=================================================="
 echo
-if [[ ! -f "$STORAGE_DIR/.filey-users.json" ]]; then
-    echo "First administrator account"
-    echo "----------------------------"
-    echo "Filey has no accounts yet. Create the first admin in one of two ways:"
-    echo
-    echo "1. Complete setup from a terminal (password is prompted, not echoed):"
-    echo "   cd \"$INSTALL_DIR\" && sudo -u \"$SERVICE_USER\" env FILEY_STORAGE_DIR=\"$STORAGE_DIR\" \\"
-    echo "     .venv/bin/python3 -m backend.auth create-admin <username>"
-    echo
-    echo "2. Or POST this one-time setup token to /api/auth/setup:"
-    echo "   $SETUP_TOKEN"
-    echo "   curl -X POST http://127.0.0.1:$PORT/api/auth/setup \\"
-    echo "     -H 'Content-Type: application/json' \\"
-    echo "     -d '{\"token\":\"$SETUP_TOKEN\",\"username\":\"admin\",\"password\":\"choose-a-strong-password\"}'"
-    echo
-    echo "After the admin exists, remove FILEY_SETUP_TOKEN from /etc/filey/filey.env"
-    echo "and restart Filey. Then sign in and add client accounts under Settings -> Users."
-    echo
-fi
+echo "Sign in with the administrator account and add client accounts under Settings -> Users."

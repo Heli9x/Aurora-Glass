@@ -78,6 +78,8 @@ class LyricsTests(unittest.TestCase):
             lyrics.parse('[not json', 'json')
         with self.assertRaises(lyrics.LyricsError):
             lyrics.parse('[["a", 1], ["b", 5]]')   # rows need a speed and a start second
+        with self.assertRaises(lyrics.LyricsError):
+            lyrics.parse('[["a", 0.6, 1], ["b", 1]]')
 
     def test_plain_text_is_spread_over_the_song(self):
         text = ("[Chorus]\nDon't speak on my life please\nI know I'm not living for you\n\n"
@@ -96,6 +98,17 @@ class LyricsTests(unittest.TestCase):
         self.assertEqual([row[2] for row in rows], [9.5, 19.5])   # positive offset shows lines sooner
         rows = lyrics.parse('[01:02.5]a\n[01:03.05]b\n[01:04:25]c\n[01:05.123]d')
         self.assertEqual([row[2] for row in rows], [62.5, 63.05, 64.25, 65.123])
+
+    def test_transcript_formats(self):
+        rows = [['Hello', 0.1, 1.0], ['World', 0.1, 64.999]]
+        lrc = lyrics.to_lrc(rows, title='Song', artist='Artist', album='Album', duration=125.5)
+        self.assertIn('[ti:Song]', lrc)
+        self.assertIn('[ar:Artist]', lrc)
+        self.assertIn('[al:Album]', lrc)
+        self.assertIn('[length:02:05.50]', lrc)
+        self.assertIn('[00:01.00]Hello', lrc)
+        self.assertIn('[01:05.00]World', lrc)
+        self.assertEqual(lyrics.to_text(rows), 'Hello\nWorld')
 
 
 def tagged_mp3(**tags):
@@ -120,6 +133,13 @@ def tagged_mp3(**tags):
 
 
 class SyncedLyricsTests(unittest.TestCase):
+    def test_sylt_timestamp_rounding_carries_into_next_minute(self):
+        class Frame:
+            format = 2
+            text = [('line', 59999)]
+
+        self.assertEqual(audio_service._synced_lyrics([Frame()]), '[01:00.00]line')
+
     def test_sylt_is_preferred_and_stamped_uslt_beats_plain(self):
         import tempfile
         from pathlib import Path
@@ -248,6 +268,49 @@ class AudioApiTests(AppTestCase):
         self.assertEqual(self.admin_client.get(f"/api/files/{second['id']}/cover").status_code, 404)
         rows = self.admin_client.get(f"/api/files/{first['id']}/lyrics").get_json()['lyrics']
         self.assertEqual([r[0] for r in rows], ['Hi', 'There'])
+
+    def test_music_listing_includes_cached_duration(self):
+        record = self.upload()
+        self.server.media.edit_pointer(
+            record['id'], lambda pointer: pointer.__setitem__('duration', 123.5)
+        )
+        files = self.admin_client.get('/api/files?type=music').get_json()['files']
+        self.assertEqual(files[0]['duration'], 123.5)
+
+    def test_transcript_downloads(self):
+        record = self.upload(artist='Artist', album='Album',
+                             lyrics='[00:01.00]Hi\n[00:04.50]There')
+        fid = record['id']
+
+        response = self.admin_client.get(f'/api/files/{fid}/lyrics/transcript')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, 'application/json')
+        self.assertIn('attachment', response.headers['Content-Disposition'])
+        payload = response.get_json()
+        self.assertEqual(payload['title'], record['name'])
+        self.assertEqual(payload['artist'], 'Artist')
+        self.assertEqual(payload['album'], 'Album')
+        self.assertEqual([row[0] for row in payload['lyrics']], ['Hi', 'There'])
+        self.assertEqual(payload['lyrics'][0][2], 1.0)
+
+        lrc = self.admin_client.get(f'/api/files/{fid}/lyrics/transcript?format=lrc')
+        self.assertEqual(lrc.status_code, 200)
+        self.assertEqual(lrc.mimetype, 'text/plain')
+        body = lrc.get_data(as_text=True)
+        self.assertIn(f'[ti:{record["name"]}]', body)
+        self.assertIn('[ar:Artist]', body)
+        self.assertIn('[00:01.00]Hi', body)
+        self.assertIn('[00:04.50]There', body)
+
+        text = self.admin_client.get(f'/api/files/{fid}/lyrics/transcript?format=txt')
+        self.assertEqual(text.get_data(as_text=True), 'Hi\nThere\n')
+
+        self.assertEqual(self.client_client.get(
+            f'/api/files/{fid}/lyrics/transcript?format=json').status_code, 200)
+        self.assertEqual(self.admin_client.get(
+            f'/api/files/{fid}/lyrics/transcript?format=bad').status_code, 400)
+        self.assertEqual(self.admin_client.get(
+            '/api/files/missing/lyrics/transcript').status_code, 404)
 
     def test_later_edits(self):
         record = self.upload()

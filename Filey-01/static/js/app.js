@@ -751,15 +751,17 @@ function buildGuideSections(){
         {
             icon: 'ri-rocket-line',
             title: 'Get started',
+            description: 'Get to know your library, add files, and make Filey your own.',
             body: [
                 { icon: 'ri-folder-6-fill', title: 'What is this?', text: `${PLATFORM_NAME} is a personal media library. Browse the built-in Movies, Music, Photos, and Other libraries, or create libraries for your own file types.` },
-                { icon: 'ri-upload-cloud-2-line', title: 'Add files', text: 'Open Actions in the top bar and choose Upload. Filey detects the built-in category from the file type; choose a custom library in the upload dialog when needed.' },
-                { icon: 'ri-settings-3-line', title: 'Customize', text: 'Use Settings to choose a separate folder and storage mode for each library, create custom libraries, or change Filey’s managed storage location.' }
+                { icon: 'ri-upload-cloud-2-line', title: 'Add files', text: 'Admins can open Actions in the top bar and choose Upload. Filey detects the built-in category from the file type; choose a custom library in the upload dialog when needed.' },
+                { icon: 'ri-settings-3-line', title: 'Customize', text: 'Admins can use Settings to choose a folder and storage mode for each library, create custom libraries, or change Filey’s managed storage location.' }
             ]
         },
         {
             icon: 'ri-search-line',
             title: 'Search',
+            description: 'Find files across your libraries using names, tags, and more.',
             body: [
                 { icon: 'ri-search-line', title: 'Search the whole library', text: 'Select the magnifying-glass control in the top bar and type to search every library, including files in native or custom folders. Press Escape to clear the search.' },
                 { icon: 'ri-file-search-line', title: 'What search finds', text: 'Search matches names, original filenames, tags, file types, categories, and file extensions. Results work with sorting and pagination.' }
@@ -768,18 +770,32 @@ function buildGuideSections(){
         {
             icon: 'ri-play-circle-line',
             title: 'Play media',
+            description: 'Play music and movies, view photos, and learn about conversion.',
             body: [
                 { icon: 'ri-play-fill', title: 'Play / View / Open', text: "Each card's button matches the file type: Play for movies and music, View for photos, Open for other files." },
                 { icon: 'ri-video-line', title: 'Why conversion?', text: 'Common formats play instantly. For formats the browser cannot decode (e.g. MKV), the server converts on demand (HLS) and streams it. You may see "Preparing full playback conversion" once.' },
-                { icon: 'ri-stop-circle-line', title: 'Pause and stop', text: 'Open Actions in the top bar and choose Stop all conversions to cancel any running conversions. Partial conversions are cached for reuse.' }
+                { icon: 'ri-picture-in-picture-line', title: 'Media dock', text: 'Minimize a player to keep playback available while you browse. Use the dock to pause, reopen, or close a player.' },
+                { icon: 'ri-stop-circle-line', title: 'Stop conversions', text: 'Admins can choose Stop all conversions in Actions to cancel running conversions. Partial conversions are cached for reuse.' }
+            ]
+        },
+        {
+            icon: 'ri-music-2-line',
+            title: 'Music and lyrics',
+            description: 'Explore music controls, track details, and synced lyrics.',
+            body: [
+                { icon: 'ri-play-list-2-line', title: 'Player and playlist', text: 'Open a music track to play it. Use the player controls for playback, repeat, and the playlist, or minimize it to the media dock.' },
+                { icon: 'ri-edit-line', title: 'Edit track details', text: 'Admins can use the player’s edit button to update tags, cover art, and lyrics. The editor accepts pasted lyrics or plain-text, LRC, and JSON files.' },
+                { icon: 'ri-file-music-line', title: 'Synced lyrics', text: 'Lyrics can come from the audio file, an upload, or the editor. Timed lyrics follow playback; the editor can estimate timing for plain text.' },
+                { icon: 'ri-download-2-line', title: 'Download transcript', text: 'When lyrics are available, use Download transcript in the player to save them as JSON, LRC, or plain text.' }
             ]
         },
         {
             icon: 'ri-file-list-3-line',
             title: 'Manage files',
+            description: 'Organize your files, manage libraries, and clean up missing items.',
             body: [
-                { icon: 'ri-more-2-fill', title: 'File menu', text: 'Use the "more" button on any card for Download, Rename, Delete, or to open the file again.' },
-                { icon: 'ri-brush-3-fill', title: 'Clean library', text: 'Cleans up records of missing files and regenerated caches (thumbnails, HLS segments).' },
+                { icon: 'ri-more-2-fill', title: 'File menu', text: 'Use the "more" button on a file card to open or download it. Admins can also rename or delete files.' },
+                { icon: 'ri-brush-3-fill', title: 'Clean library', text: 'Admins can use Clean library in Actions to remove missing-file records and stale photo caches and clear the HLS cache.' },
                 { icon: 'ri-delete-bin-3-line', title: 'Delete a linked file', text: 'Filey asks whether to Remove from Filey (keep the original file) or Delete permanently (also delete the original file).' },
                 { icon: 'ri-folder-add-line', title: 'Create a library', text: 'In Settings, add a library with a name, optional extensions (such as .gguf or .safetensors), a folder, and a storage mode. Custom libraries are created only when you add them.' }
             ]
@@ -787,6 +803,7 @@ function buildGuideSections(){
         {
             icon: 'ri-sort-desc',
             title: 'Browse and sort',
+            description: 'Explore libraries and choose how your files are displayed.',
             body: [
                 { icon: 'ri-stack-line', title: 'Libraries', text: 'Select Libraries in the top bar to open every library (Movies, Music, Photos, Other and your own) with its file count. Pick one to browse it; use Scan in Settings to index existing files in a linked folder.' },
                 { icon: 'ri-sort-desc', title: 'Sorting', text: 'Use the sort menu to order by recent, oldest, name (A-Z / Z-A), size, or media type. On the Music page, the filter menu shows only the tracks with a chosen artist, album, genre, theme, or release year.' },
@@ -797,6 +814,7 @@ function buildGuideSections(){
         {
             icon: 'ri-hard-drive-3-line',
             title: 'Library storage',
+            description: 'Choose where files live and how Filey manages them.',
             body: [
                 { icon: 'ri-folder-settings-line', title: 'Managed mode', text: 'Filey copies uploads into the library’s selected folder and manages those files. Without a custom folder, the existing Filey storage layout is used.' },
                 { icon: 'ri-links-line', title: 'Linked mode', text: 'Use a folder that already contains files. Filey indexes them in place and does not move them. Use Scan to find supported files.' },
@@ -807,6 +825,7 @@ function buildGuideSections(){
         {
             icon: 'ri-hard-drive-3-line',
             title: 'Storage',
+            description: 'See your library location, file counts, cache, and free space.',
             body: [
                 { icon: 'ri-folder-open-line', title: 'Library location', text: state.storageDir || 'Reading storage details...' },
                 { icon: 'ri-film-line', title: 'Files', text: '', stat: 'total' },
@@ -822,16 +841,18 @@ function buildGuideSections(){
         {
             icon: 'ri-shield-user-line',
             title: 'Accounts and roles',
+            description: 'Understand account access, sign-in, and administrator permissions.',
             body: [
                 { icon: 'ri-user-line', title: 'Clients', text: 'Clients can browse every library, search, play and view media, open thumbnails, and download files.' },
                 { icon: 'ri-admin-line', title: 'Admins', text: 'Admins can do everything a client can, plus upload, rename, delete, manage libraries and settings, run maintenance, and create accounts.' },
-                { icon: 'ri-lock-line', title: 'Sign in', text: 'Every account signs in with a username and password. There is no open registration: the first admin is created on the server, then admins add users in Settings → Users.' },
+                { icon: 'ri-lock-line', title: 'Sign in', text: 'Every account signs in with a username and password. There is no open registration: the installer prompts for a first admin when needed, then admins add users in Settings → Users.' },
                 { icon: 'ri-shield-keyhole-line', title: 'Server-side checks', text: 'Permissions are enforced by the server on every request. Hiding buttons in the interface is only a convenience, not the security boundary.' }
             ]
         },
         {
             icon: 'ri-question-line',
             title: 'About',
+            description: 'Find platform details, API information, and customization options.',
             body: [
                 { icon: 'ri-service-line', title: 'Platform', text: PLATFORM_NAME },
                 { icon: 'ri-command-line', title: 'API version', text: '1.0' },

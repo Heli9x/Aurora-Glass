@@ -107,6 +107,7 @@ class MediaDock {
         art.setAttribute('aria-label', `Open ${entry.title || 'viewer'}`);
         if (entry.cover){
             const image = document.createElement('img');
+            image.crossOrigin = 'use-credentials';
             image.src = entry.cover;
             image.alt = '';
             image.addEventListener('error', () => image.replaceWith(Object.assign(document.createElement('i'), { className: entry.icon })));

@@ -18,6 +18,8 @@ ENV_KEYS = (
     'FILEY_CORS_ORIGINS',
     'FILEY_SESSION_HOURS',
     'FILEY_COOKIE_SECURE',
+    'FILEY_CROSS_ORIGIN',
+    'FILEY_API_ONLY',
     'FILEY_LOGIN_MAX_ATTEMPTS',
     'FILEY_LOGIN_WINDOW_SECONDS',
     'FILEY_SETUP_TOKEN',
@@ -77,6 +79,42 @@ class AppTestCase(unittest.TestCase):
         headers = dict(kwargs.pop('headers', {}))
         headers['X-CSRF-Token'] = self.client_csrf
         return getattr(self.client_client, method)(path, headers=headers, **kwargs)
+
+
+class SplitDeploymentContractTests(AppTestCase):
+    extra_env = {
+        'FILEY_API_ONLY': '1',
+        'FILEY_CROSS_ORIGIN': '1',
+        'FILEY_CORS_ORIGINS': 'https://ui.example.test',
+    }
+
+    def test_backend_only_root_and_no_static_files(self):
+        self.assertIsNone(self.server.app.static_folder)
+        response = self.admin_client.get('/')
+        self.assertEqual(response.get_json(), {'status': 'ok', 'service': 'Filey API'})
+        self.assertEqual(self.admin_client.get('/static/js/config.js').status_code, 404)
+
+    def test_cross_origin_session_cookie_and_credentialed_cors(self):
+        response = self.admin_client.get(
+            '/api/health', headers={'Origin': 'https://ui.example.test'}
+        )
+        self.assertEqual(response.headers['Access-Control-Allow-Origin'], 'https://ui.example.test')
+        self.assertEqual(response.headers['Access-Control-Allow-Credentials'], 'true')
+
+        preflight = self.admin_client.options(
+            '/api/files',
+            headers={
+                'Origin': 'https://ui.example.test',
+                'Access-Control-Request-Method': 'PUT',
+                'Access-Control-Request-Headers': 'X-CSRF-Token, Content-Type',
+            },
+        )
+        self.assertIn('x-csrf-token', preflight.headers['Access-Control-Allow-Headers'].lower())
+
+        login_response = login(self.server.app.test_client(), 'admin', VALID_PASSWORD)
+        cookie = login_response.headers['Set-Cookie']
+        self.assertIn('SameSite=None', cookie)
+        self.assertIn('Secure', cookie)
 
 
 class PasswordAndStoreTests(unittest.TestCase):

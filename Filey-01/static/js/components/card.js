@@ -48,6 +48,7 @@ class Card {
             img.className = 'card-img';
             img.alt = imgAlt;
             img.loading = 'lazy';
+            img.crossOrigin = 'use-credentials';
             img.src = imgSrc;
             img.addEventListener('error', () => img.remove());
             imgWrapper.prepend(img);

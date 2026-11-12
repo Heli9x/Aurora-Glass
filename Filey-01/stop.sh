@@ -18,11 +18,19 @@ kill_project_server() {
     done
 }
 
-kill_project_server $(pgrep -f 'server\.py' || true)
+kill_project_server $(pgrep -f 'dev_server\.py (ui|split)$' || true)
+sleep 1
+preview_killed=$killed
+kill_project_server $(pgrep -f 'server\.py$' || true)
 sleep 1
 
-if leak="$(fuser "$PORT/tcp" 2>/dev/null)"; then
+if [ "$preview_killed" -eq 0 ] && leak="$(fuser "$PORT/tcp" 2>/dev/null)"; then
     kill_project_server $leak
+fi
+
+if [ "$preview_killed" -gt 0 ] && [ "$killed" -eq "$preview_killed" ]; then
+    echo "Stopped $killed Filey preview instance(s)"
+    exit 0
 fi
 
 for _ in $(seq 1 40); do

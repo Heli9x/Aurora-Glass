@@ -8,6 +8,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 APP_SRC="$SCRIPT_DIR/app"
+source "$SCRIPT_DIR/install_helpers.sh"
 INSTALL_CONF="/etc/filey/install.conf"
 
 if [[ $EUID -ne 0 ]]; then
@@ -90,7 +91,7 @@ fi
 BACKUP_DIR="$INSTALL_DIR.bak-$(date +%Y%m%d%H%M%S)"
 echo ">> Backing up current app code to $BACKUP_DIR"
 mkdir -p "$BACKUP_DIR"
-for item in server.py backend static index.html requirements.txt start.sh stop.sh; do
+for item in server.py backend static index.html requirements.txt start.sh stop.sh dev_server.py; do
     [[ -e "$INSTALL_DIR/$item" ]] && cp -a "$INSTALL_DIR/$item" "$BACKUP_DIR/"
 done
 
@@ -113,6 +114,12 @@ for grp in render video; do
 done
 
 chown -R "$SERVICE_USER:$SERVICE_USER" "$INSTALL_DIR"
+
+if [[ -n "${STORAGE_DIR:-}" ]]; then
+    filey_setup_admin "$INSTALL_DIR" "$STORAGE_DIR" "$SERVICE_USER"
+else
+    echo ">> Storage directory is not recorded; existing account setup was not checked." >&2
+fi
 
 echo ">> Refreshing /etc/filey/install.conf"
 mkdir -p /etc/filey
@@ -138,18 +145,6 @@ else
 fi
 
 echo
-if [[ -n "${STORAGE_DIR:-}" && ! -f "$STORAGE_DIR/.filey-users.json" ]]; then
-    echo "First administrator account"
-    echo "----------------------------"
-    echo "v3.2.0 requires an admin account, and none exists yet. Create one with:"
-    echo "  cd \"$INSTALL_DIR\" && sudo -u \"$SERVICE_USER\" env FILEY_STORAGE_DIR=\"$STORAGE_DIR\" \\"
-    echo "    .venv/bin/python3 -m backend.auth create-admin <username>"
-    echo
-    echo "Alternatively set FILEY_SETUP_TOKEN in /etc/filey/filey.env, restart Filey,"
-    echo "and POST the token to /api/auth/setup. Then remove the variable and restart."
-    echo "After signing in, add client accounts under Settings -> Users."
-    echo
-fi
 echo "=================================================="
 echo " Filey updated successfully."
 echo " Previous app code backed up to: $BACKUP_DIR"
