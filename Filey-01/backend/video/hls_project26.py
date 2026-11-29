@@ -282,11 +282,15 @@ class HlsManager:
         self.paused = set()
         self._slot = threading.Condition()
         self._live = 0
+        self._stop_event = threading.Event()
+        self._threads = []
         for parent in self._cache_parents():
             os.makedirs(parent, exist_ok=True)
             self._migrate_json_suffix_cache(parent)
-        threading.Thread(target=self._sweeper, daemon=True).start()
-        threading.Thread(target=self._cache_cleaner, daemon=True).start()
+        for target in (self._sweeper, self._cache_cleaner):
+            thread = threading.Thread(target=target, daemon=True)
+            self._threads.append(thread)
+            thread.start()
         self.run_cache_cleanup()
 
     def _cache_parents(self):
@@ -681,8 +685,9 @@ class HlsManager:
             print(f"HLS {cache_dir}: dropped partial segment(s) after interrupt: {dropped}", flush=True)
 
     def _sweeper(self):
-        while True:
-            time.sleep(10)
+        while not self._stop_event.is_set():
+            if self._stop_event.wait(10):
+                break
             now = time.time()
             with self.locks_guard:
                 idle = [
@@ -795,9 +800,26 @@ class HlsManager:
                 print(f"HLS cache cleaned (size cap): {name}", flush=True)
 
     def _cache_cleaner(self):
-        while True:
-            time.sleep(3600)
+        while not self._stop_event.is_set():
+            if self._stop_event.wait(3600):
+                break
             self.run_cache_cleanup()
+
+    def shutdown(self):
+        self._stop_event.set()
+        with self._slot:
+            self._slot.notify_all()
+        for thread in self._threads:
+            if thread.is_alive() and thread is not threading.current_thread():
+                thread.join(timeout=2)
+        with self.locks_guard:
+            keys = list(self.active_procs)
+        for key in keys:
+            if ":" in key:
+                uuid, lang = key.split(":", 1)
+                self._kill_conversion(uuid, lang)
+            else:
+                self._kill_conversion(key)
 
     def clear_cache(self):
         with self.locks_guard:

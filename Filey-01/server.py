@@ -19,6 +19,7 @@ from backend.library.media import AUDIO_FILTERS, MediaLibrary
 from backend.photos.service import PhotoService
 
 BASE_DIR = Path(__file__).resolve().parent
+FRONTEND_DIR = BASE_DIR / 'frontend'
 API_ONLY = os.environ.get('FILEY_API_ONLY', '').strip().lower() in {'1', 'true', 'yes', 'on'}
 fallback_storage = BASE_DIR / 'backend-data'
 
@@ -66,19 +67,51 @@ from backend.video.hls_project26 import (
 )
 from backend.library.migrate import migrate_caches, preview_caches
 from backend.core.paths import native_media_roots
-app = Flask(__name__, static_folder=None if API_ONLY else str(BASE_DIR), static_url_path='')
-if os.environ.get('FILEY_TRUST_PROXY', '').strip().lower() in {'1', 'true', 'yes', 'on'}:
-    from werkzeug.middleware.proxy_fix import ProxyFix
-    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 
-def configure_cors(flask_app):
+ROUTES = []
+
+
+def route(rule, **options):
+    def decorator(view):
+        ROUTES.append((rule, view, options))
+        return view
+    return decorator
+
+
+def get(rule, **options):
+    return route(rule, methods=['GET'], **options)
+
+
+def post(rule, **options):
+    return route(rule, methods=['POST'], **options)
+
+
+def put(rule, **options):
+    return route(rule, methods=['PUT'], **options)
+
+
+def patch(rule, **options):
+    return route(rule, methods=['PATCH'], **options)
+
+
+def delete(rule, **options):
+    return route(rule, methods=['DELETE'], **options)
+
+
+def register_routes(flask_app):
+    for rule, view, options in ROUTES:
+        flask_app.add_url_rule(rule, endpoint=view.__name__, view_func=view, **options)
+
+
+def configure_cors(flask_app, api_only=False, env=None):
+    env = os.environ if env is None else env
     origins = [
         origin.strip()
-        for origin in os.environ.get('FILEY_CORS_ORIGINS', '').split(',')
+        for origin in env.get('FILEY_CORS_ORIGINS', '').split(',')
         if origin.strip()
     ]
-    if API_ONLY and (not origins or any('*' in origin for origin in origins)):
+    if api_only and (not origins or any('*' in origin for origin in origins)):
         raise RuntimeError(
             'FILEY_API_ONLY requires explicit origins in FILEY_CORS_ORIGINS'
         )
@@ -86,57 +119,100 @@ def configure_cors(flask_app):
         CORS(flask_app, origins=origins, supports_credentials=True)
 
 
-configure_cors(app)
-auth_store = auth.init_app(app, STORAGE_DIR)
-media = MediaLibrary(STORAGE_DIR, categories=app_config.effective_categories(CONFIG))
-try:
-    migrate_caches(media)
-except Exception as error:  # never block startup on a cache migration problem
-    print(f'Filey cache migration skipped: {error}', flush=True)
-photos = PhotoService(media)
-audio = AudioService(media)
-audio_state = {'synced': False}  # first listing indexes tags of tracks added before v3.2.1
+UUID_PATTERN = re.compile(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}')
 
 
-UUID_PATTERN = re.compile(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}')
+def create_app(storage_dir=None, config=None, env=None):
+    global app, STORAGE_DIR, CONFIG, PLATFORM_NAME, API_ONLY, preferred_storage
+    global auth_store, media, photos, audio, audio_state, hls, cleanup
 
+    env = os.environ if env is None else env
+    preferred_storage = str(storage_dir or env.get('FILEY_STORAGE_DIR', '') or '')
+    STORAGE_DIR = resolve_storage_dir()
+    CONFIG = config if config is not None else app_config.load_config(STORAGE_DIR)
+    PLATFORM_NAME = CONFIG.get('platform_name') or app_config.DEFAULT_NAME
+    API_ONLY = str(env.get('FILEY_API_ONLY', '')).strip().lower() in {'1', 'true', 'yes', 'on'}
+    storage_root = Path(STORAGE_DIR)
 
-def hls_cache_dir(file_id):
-    record = media.find(file_id)
-    category = record['type'] if record else app_config.DEFAULT_CATEGORY
-    return str(media.category_cache_dir(category) / file_id)
+    flask_app = Flask(
+        __name__,
+        static_folder=None if API_ONLY else str(FRONTEND_DIR),
+        static_url_path='',
+    )
+    if str(env.get('FILEY_TRUST_PROXY', '')).strip().lower() in {'1', 'true', 'yes', 'on'}:
+        from werkzeug.middleware.proxy_fix import ProxyFix
+        flask_app.wsgi_app = ProxyFix(flask_app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+
+    configure_cors(flask_app, api_only=API_ONLY, env=env)
+    auth_store = auth.init_app(flask_app, storage_root)
+
+    library = MediaLibrary(storage_root, categories=app_config.effective_categories(CONFIG))
+    try:
+        migrate_caches(library)
+    except Exception as error:  # never block startup on a cache migration problem
+        print(f'Filey cache migration skipped: {error}', flush=True)
+    media = library
+    photos = PhotoService(library)
+    audio = AudioService(library)
+    audio_state = {'synced': False}  # first listing indexes tags of tracks added before v3.2.1
+
+    def hls_cache_dir(file_id):
+        record = library.find(file_id)
+        category = record['type'] if record else app_config.DEFAULT_CATEGORY
+        return str(library.category_cache_dir(category) / file_id)
+
+    def hls_cache_parents():
+        return [str(library.category_cache_dir(category_id))
+                for category_id in library.category_ids()
+                if category_id != 'photos']
+
+    hls = HlsManager(hls_cache_dir, config_root=str(library.storage_root),
+                     cache_parents=hls_cache_parents)
+    cleanup = CleanupService(library, photos, hls)
+
+    flask_app.extensions['filey'] = {
+        'app': flask_app,
+        'storage_dir': str(storage_root),
+        'config': CONFIG,
+        'platform_name': PLATFORM_NAME,
+        'preferred_storage': preferred_storage,
+        'api_only': API_ONLY,
+        'frontend_dir': str(FRONTEND_DIR),
+        'auth': auth_store,
+        'media': library,
+        'photos': photos,
+        'audio': audio,
+        'audio_state': audio_state,
+        'hls': hls,
+        'cleanup': cleanup,
+    }
+
+    @flask_app.after_request
+    def audit_mutations(response):
+        if (request.method in auth.MUTATING_METHODS
+                and request.endpoint
+                and request.endpoint not in auth.PUBLIC_ENDPOINTS
+                and response.status_code < 400):
+            user = auth.current_user()
+            if user:
+                auth.audit(storage_root, request.endpoint, user.get('username'),
+                           method=request.method, path=request.path,
+                           status=response.status_code)
+        return response
+
+    register_routes(flask_app)
+    app = flask_app
+
+    if not auth_store.has_admin():
+        print('Filey: no admin account exists yet. Create one with: '
+              'python3 -m backend.auth create-admin <username>', flush=True)
+
+    return flask_app
 
 
 def known_file_id(file_id):
     return bool(UUID_PATTERN.fullmatch(file_id or '')) and media.find(file_id) is not None
 
-
-def hls_cache_parents():
-    return [str(media.category_cache_dir(category_id)) for category_id in media.category_ids()
-            if category_id != 'photos']
-
-
-hls = HlsManager(hls_cache_dir, config_root=str(media.storage_root),
-                 cache_parents=hls_cache_parents)
-cleanup = CleanupService(media, photos, hls)
-
-if not auth_store.has_admin():
-    print('Filey: no admin account exists yet. Create one with: '
-          'python3 -m backend.auth create-admin <username>', flush=True)
-
-
-@app.after_request
-def audit_mutations(response):
-    if (request.method in auth.MUTATING_METHODS
-            and request.endpoint
-            and request.endpoint not in auth.PUBLIC_ENDPOINTS
-            and response.status_code < 400):
-        user = auth.current_user()
-        if user:
-            auth.audit(STORAGE_DIR, request.endpoint, user.get('username'),
-                       method=request.method, path=request.path,
-                       status=response.status_code)
-    return response
 
 
 def categories_payload():
@@ -199,17 +275,17 @@ def hls_settings_payload():
     }
 
 
-@app.get('/')
+@get('/')
 def index():
     if API_ONLY:
         return jsonify({'status': 'ok', 'service': 'Filey API'})
-    index_path = BASE_DIR / 'index.html'
+    index_path = FRONTEND_DIR / 'index.html'
     if index_path.exists():
-        return send_from_directory(BASE_DIR, 'index.html')
+        return send_from_directory(FRONTEND_DIR, 'index.html')
     return jsonify({'status': 'ok', 'service': 'Filey'}), 200
 
 
-@app.get('/api/health')
+@get('/api/health')
 def health():
     return jsonify({
         'status': 'ok',
@@ -219,7 +295,7 @@ def health():
     })
 
 
-@app.get('/api/discovery')
+@get('/api/discovery')
 def discovery():
     return jsonify({
         'name': PLATFORM_NAME,
@@ -231,7 +307,7 @@ def discovery():
     })
 
 
-@app.post('/api/auth/login')
+@post('/api/auth/login')
 def auth_login():
     store = auth.get_store()
     if not store.has_admin():
@@ -270,7 +346,7 @@ def auth_login():
                     'csrf_token': session['csrf_token']})
 
 
-@app.post('/api/auth/logout')
+@post('/api/auth/logout')
 def auth_logout():
     user = auth.current_user()
     session.clear()
@@ -279,7 +355,7 @@ def auth_logout():
     return jsonify({'success': True})
 
 
-@app.get('/api/auth/me')
+@get('/api/auth/me')
 def auth_me():
     store = auth.get_store()
     user = auth.current_user()
@@ -299,7 +375,7 @@ def auth_me():
     })
 
 
-@app.post('/api/auth/setup')
+@post('/api/auth/setup')
 def auth_setup():
     store = auth.get_store()
     if store.has_admin():
@@ -325,7 +401,7 @@ def auth_setup():
     return jsonify({'user': user}), 201
 
 
-@app.get('/api/users')
+@get('/api/users')
 @auth.require('users.manage')
 def users_get():
     users = sorted(
@@ -335,7 +411,7 @@ def users_get():
     return jsonify({'users': users})
 
 
-@app.post('/api/users')
+@post('/api/users')
 @auth.require('users.manage')
 def users_post():
     payload = request.get_json(silent=True) or {}
@@ -350,7 +426,7 @@ def users_post():
     return jsonify({'user': user}), 201
 
 
-@app.patch('/api/users/<user_id>')
+@patch('/api/users/<user_id>')
 @auth.require('users.manage')
 def users_patch(user_id):
     store = auth.get_store()
@@ -385,7 +461,7 @@ def users_patch(user_id):
     return jsonify({'user': user})
 
 
-@app.delete('/api/users/<user_id>')
+@delete('/api/users/<user_id>')
 @auth.require('users.manage')
 def users_delete(user_id):
     store = auth.get_store()
@@ -402,7 +478,7 @@ def users_delete(user_id):
     return jsonify({'success': True})
 
 
-@app.get('/api/settings')
+@get('/api/settings')
 @auth.require('files.read')
 def settings_get():
     user = auth.current_user()
@@ -425,7 +501,7 @@ def settings_get():
     return jsonify(payload)
 
 
-@app.post('/api/settings')
+@post('/api/settings')
 @auth.require('settings.manage')
 def settings_post():
     global PLATFORM_NAME
@@ -497,13 +573,13 @@ def settings_post():
     return jsonify(response)
 
 
-@app.get('/api/categories')
+@get('/api/categories')
 @auth.require('files.read')
 def categories_get():
     return jsonify(categories_payload())
 
 
-@app.post('/api/categories')
+@post('/api/categories')
 @auth.require('library.manage')
 def categories_post():
     payload = request.get_json(silent=True) or {}
@@ -517,7 +593,7 @@ def categories_post():
     return jsonify(categories_payload()), 201
 
 
-@app.delete('/api/categories/<category_id>')
+@delete('/api/categories/<category_id>')
 @auth.require('library.manage')
 def categories_delete(category_id):
     if category_id in app_config.BUILTIN_CATEGORY_IDS:
@@ -535,7 +611,7 @@ def categories_delete(category_id):
     return jsonify(categories_payload())
 
 
-@app.post('/api/library/scan')
+@post('/api/library/scan')
 @auth.require('library.manage')
 def library_scan():
     category_id = (request.args.get('category') or '').strip()
@@ -550,7 +626,7 @@ def library_scan():
     return jsonify({'success': True, 'category': category_id, 'added': added})
 
 
-@app.post('/api/categories/<category_id>/scan')
+@post('/api/categories/<category_id>/scan')
 @auth.require('library.manage')
 def categories_scan(category_id):
     if category_id not in media.categories:
@@ -561,7 +637,7 @@ def categories_scan(category_id):
     return jsonify({'success': True, 'added': added})
 
 
-@app.get('/api/library/audio/facets')
+@get('/api/library/audio/facets')
 @auth.require('files.read')
 def audio_facets():
     if not audio_state['synced']:
@@ -570,15 +646,15 @@ def audio_facets():
     return jsonify(media.audio_facets())
 
 
-@app.post('/api/library/audio/rescan')
+@post('/api/library/audio/rescan')
 @auth.require('library.manage')
 def audio_rescan():
     force = request.args.get('force') == 'true'
     return jsonify({'success': True, 'scanned': audio.sync_all(force=force)})
 
 
-@app.post('/api/stats')
-@app.get('/api/stats')
+@post('/api/stats')
+@get('/api/stats')
 @auth.require('files.read')
 def stats():
     counts = {}
@@ -620,7 +696,7 @@ def stats():
     })
 
 
-@app.get('/api/files')
+@get('/api/files')
 @auth.require('files.read')
 def list_files():
     try:
@@ -650,7 +726,7 @@ def list_files():
                     'per_page': per_page, 'query': query})
 
 
-@app.get('/api/search')
+@get('/api/search')
 @auth.require('files.read')
 def search_files():
     query = request.args.get('q', '').strip()
@@ -667,7 +743,7 @@ def search_files():
     })
 
 
-@app.post('/api/library/migrate')
+@post('/api/library/migrate')
 @auth.require('settings.manage')
 def library_migrate():
     if request.args.get('dry_run') == 'true':
@@ -677,7 +753,7 @@ def library_migrate():
     return jsonify({'success': True, 'moved': moved})
 
 
-@app.post('/api/upload')
+@post('/api/upload')
 @auth.require('files.upload')
 def upload_file():
     try:
@@ -698,13 +774,13 @@ def upload_file():
     return jsonify(payload), 201
 
 
-@app.post('/api/clean')
+@post('/api/clean')
 @auth.require('maintenance.run')
 def clean_files():
     return jsonify(cleanup.clean())
 
 
-@app.get('/api/files/<file_id>/view')
+@get('/api/files/<file_id>/view')
 @auth.require('files.read')
 def view_file(file_id):
     record = media.find(file_id)
@@ -717,7 +793,7 @@ def view_file(file_id):
     return send_file(preview_path, mimetype='image/webp', conditional=True)
 
 
-@app.get('/api/files/<file_id>/thumbnail')
+@get('/api/files/<file_id>/thumbnail')
 @auth.require('files.read')
 def thumbnail_file(file_id):
     record = media.find(file_id)
@@ -730,7 +806,7 @@ def thumbnail_file(file_id):
     return send_file(thumbnail_path, mimetype='image/webp', conditional=True, max_age=3600)
 
 
-@app.get('/api/files/<file_id>/stream')
+@get('/api/files/<file_id>/stream')
 @auth.require('files.read')
 def stream_file(file_id):
     record = media.find(file_id)
@@ -742,7 +818,7 @@ def stream_file(file_id):
     return send_file(stored_path, mimetype=record.get('mimeType'), conditional=True, max_age=3600)
 
 
-@app.get('/api/files/<file_id>/preview')
+@get('/api/files/<file_id>/preview')
 @auth.require('files.read')
 def preview_file(file_id):
     record = media.find(file_id)
@@ -751,7 +827,7 @@ def preview_file(file_id):
     return view_file(file_id) if record['type'] == 'photos' else stream_file(file_id)
 
 
-@app.get('/api/files/<file_id>/download')
+@get('/api/files/<file_id>/download')
 @auth.require('files.read')
 def download_file(file_id):
     record = media.find(file_id)
@@ -763,7 +839,7 @@ def download_file(file_id):
     return send_file(stored_path, as_attachment=True, download_name=record['originalName'], mimetype=record.get('mimeType'))
 
 
-@app.patch('/api/files/<file_id>')
+@patch('/api/files/<file_id>')
 @auth.require('files.edit')
 def update_file(file_id):
     payload = request.get_json(silent=True) or {}
@@ -775,7 +851,7 @@ def update_file(file_id):
     return jsonify({'file': media.public_record(record)})
 
 
-@app.delete('/api/files/<file_id>')
+@delete('/api/files/<file_id>')
 @auth.require('files.delete')
 def delete_file(file_id):
     delete_source = None
@@ -792,7 +868,7 @@ def delete_file(file_id):
     return jsonify({'success': True, 'removed': result == 'removed'})
 
 
-@app.get('/api/files/<file_id>/cover')
+@get('/api/files/<file_id>/cover')
 @auth.require('files.read')
 def cover_file(file_id):
     path = audio.cover_path(file_id) if media.find(file_id) else None
@@ -801,7 +877,7 @@ def cover_file(file_id):
     return send_file(path, conditional=True, max_age=3600)
 
 
-@app.put('/api/files/<file_id>/cover')
+@put('/api/files/<file_id>/cover')
 @auth.require('files.edit')
 def set_cover(file_id):
     upload = request.files.get('cover')
@@ -815,7 +891,7 @@ def set_cover(file_id):
     return jsonify({'file': media.public_record(record)})
 
 
-@app.delete('/api/files/<file_id>/cover')
+@delete('/api/files/<file_id>/cover')
 @auth.require('files.edit')
 def delete_cover(file_id):
     record = audio.remove_cover(file_id)
@@ -824,7 +900,7 @@ def delete_cover(file_id):
     return jsonify({'file': media.public_record(record)})
 
 
-@app.get('/api/files/<file_id>/lyrics')
+@get('/api/files/<file_id>/lyrics')
 @auth.require('files.read')
 def get_lyrics(file_id):
     rows = audio.get_lyrics(file_id)
@@ -833,7 +909,7 @@ def get_lyrics(file_id):
     return jsonify({'lyrics': rows, 'format': 'text-speed-delay', 'duration': audio.duration(file_id)})
 
 
-@app.get('/api/files/<file_id>/lyrics/transcript')
+@get('/api/files/<file_id>/lyrics/transcript')
 @auth.require('files.read')
 def get_lyrics_transcript(file_id):
     try:
@@ -850,7 +926,7 @@ def get_lyrics_transcript(file_id):
     )
 
 
-@app.put('/api/files/<file_id>/lyrics')
+@put('/api/files/<file_id>/lyrics')
 @auth.require('files.edit')
 def set_lyrics(file_id):
     payload = request.get_json(silent=True)
@@ -869,7 +945,7 @@ def set_lyrics(file_id):
     return jsonify({'lyrics': rows, 'file': media.public_record(media.find(file_id))})
 
 
-@app.post('/api/files/<file_id>/hls')
+@post('/api/files/<file_id>/hls')
 @auth.require('files.read')
 def start_hls(file_id):
     record = media.find(file_id)
@@ -879,7 +955,7 @@ def start_hls(file_id):
     return jsonify({'status': status, 'playlist': f'/api/hls/{file_id}/stream.m3u8'}), 202
 
 
-@app.get('/api/files/<file_id>/hls/status')
+@get('/api/files/<file_id>/hls/status')
 @auth.require('files.read')
 def hls_status(file_id):
     record = media.find(file_id)
@@ -888,7 +964,7 @@ def hls_status(file_id):
     return jsonify({'status': hls.status(file_id, str(media.source_path(record)))})
 
 
-@app.post('/api/files/<file_id>/hls/<action>')
+@post('/api/files/<file_id>/hls/<action>')
 @auth.require('maintenance.run')
 def hls_control(file_id, action):
     actions = {'pause': hls.pause, 'resume': hls.resume, 'cancel': hls.cancel}
@@ -897,7 +973,7 @@ def hls_control(file_id, action):
     return jsonify({'status': actions[action](file_id)})
 
 
-@app.post('/api/hls/cancel')
+@post('/api/hls/cancel')
 @auth.require('maintenance.run')
 def cancel_all_hls():
     with hls.locks_guard:
@@ -911,14 +987,14 @@ def cancel_all_hls():
     return jsonify({'success': True, 'stopped': len(keys)})
 
 
-@app.post('/api/hls/clear')
+@post('/api/hls/clear')
 @auth.require('maintenance.run')
 def clear_hls_cache():
     hls.clear_cache()
     return jsonify({'success': True, 'cleared': True})
 
 
-@app.get('/api/hls/<file_id>/stream.m3u8')
+@get('/api/hls/<file_id>/stream.m3u8')
 @auth.require('files.read')
 def hls_stream(file_id):
     record = media.find(file_id)
@@ -937,13 +1013,13 @@ def hls_stream(file_id):
     return send_file(playlist, mimetype='application/vnd.apple.mpegurl', max_age=0)
 
 
-@app.get('/api/hls_status/<file_id>')
+@get('/api/hls_status/<file_id>')
 @auth.require('files.read')
 def hls_status_compat(file_id):
     return hls_status(file_id)
 
 
-@app.post('/api/hls/<file_id>/<action>')
+@post('/api/hls/<file_id>/<action>')
 @auth.require('maintenance.run')
 def hls_action_compat(file_id, action):
     actions = {'pause': hls.pause, 'resume': hls.resume, 'cancel': hls.cancel}
@@ -952,7 +1028,7 @@ def hls_action_compat(file_id, action):
     return jsonify({'status': actions[action](file_id)})
 
 
-@app.get('/api/hls/<file_id>/<path:segment>')
+@get('/api/hls/<file_id>/<path:segment>')
 @auth.require('files.read')
 def hls_segment_compat(file_id, segment):
     if not known_file_id(file_id):
@@ -969,13 +1045,13 @@ def hls_segment_compat(file_id, segment):
     return send_from_directory(cache_dir, segment, mimetype='video/mp4')
 
 
-@app.get('/api/files/<file_id>/hls/stream.m3u8')
+@get('/api/files/<file_id>/hls/stream.m3u8')
 @auth.require('files.read')
 def hls_playlist(file_id):
     return hls_stream(file_id)
 
 
-@app.get('/api/files/<file_id>/hls/<path:segment>')
+@get('/api/files/<file_id>/hls/<path:segment>')
 @auth.require('files.read')
 def hls_segment(file_id, segment):
     if not known_file_id(file_id):
@@ -990,6 +1066,9 @@ def hls_segment(file_id, segment):
         return jsonify({'error': 'segment not ready yet'}), 404
     hls.touch(file_id)
     return send_from_directory(cache_dir, segment, mimetype='video/mp4')
+
+
+app = create_app()
 
 
 if __name__ == '__main__':

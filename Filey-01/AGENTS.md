@@ -9,17 +9,18 @@ UI and API-only releases are also available; see `dev/SPLIT_DEPLOYMENT.md`.
 
 ## 1. Thirty-second overview
 
-- `server.py` is the entry point, Flask app, service container, and route
-  registry.
-- `index.html` loads the UI and every CSS/JS file explicitly. There is no
+- `server.py` is the entry point, Flask app factory, service container, and route
+  registry. `create_app()` constructs services; module globals remain compatibility
+  aliases.
+- `frontend/index.html` loads the UI and every CSS/JS file explicitly. There is no
   bundler, package manager, or build step for the frontend.
-- `static/js/app.js` is the browser-side orchestrator. It owns page state,
+- `frontend/static/js/app.js` is the browser-side orchestrator. It owns page state,
   gallery/file rendering, uploads, settings, navigation, and auth boot.
-- `static/js/config.runtime.js` supplies the API URL; `static/js/config.js`
+- `frontend/static/js/config.runtime.js` supplies the API URL; `frontend/static/js/config.js`
   defines `API_BASE`, `authState`, `apiFetch()`, and session/CSRF behavior as
   classic global functions.
-- `static/js/music/` is an ES-module subsystem for the full music player.
-  `static/js/music/bridge.js` replaces the generic `MediaPlayer.open()` for
+- `frontend/static/js/music/` is an ES-module subsystem for the full music player.
+  `frontend/static/js/music/bridge.js` replaces the generic `MediaPlayer.open()` for
   music records.
 - `backend/` contains the domain services. `server.py` calls them; domain
   services do not know about Flask routes.
@@ -35,7 +36,7 @@ UI and API-only releases are also available; see `dev/SPLIT_DEPLOYMENT.md`.
 
 ```text
 Browser
-  index.html
+  frontend/index.html
     -> config.js          API_BASE, apiFetch, authState, isAdmin
     -> app.js             page state, navbar, gallery, upload, settings, auth boot
     -> music/bridge.js    installs FileyMusicPlayer for music records
@@ -61,7 +62,9 @@ STORAGE_DIR on disk
   storage/                        default managed upload location
 ```
 
-The server constructs all services at import time in `server.py`:
+The server constructs all services in `server.py:create_app()` at import time
+(`app = create_app()`); `app.extensions['filey']` holds the active service
+container:
 
 | Global | Constructed from | Purpose |
 |---|---|---|
@@ -83,7 +86,9 @@ side effects that cannot survive a reload.
 ```text
 Filey-01/
   server.py                  Flask app, service globals, all routes, __main__
-  index.html                 UI shell and explicit CSS/JS load order
+  frontend/
+    index.html               UI shell and explicit CSS/JS load order
+    static/                  Browser JS, CSS and vendored assets
   requirements.txt           Flask, flask-cors, Werkzeug, mutagen
   start.sh / stop.sh         Local/production process helpers
   deploy/combined/           Combined install, update and release scripts
@@ -102,20 +107,13 @@ Filey-01/
     audio/lyrics.py          Lyrics row parsing and rendering
     photos/service.py        WebP full/thumbnail generation
     video/hls_project26.py   ffmpeg commands and HlsManager background jobs
-  static/
-    css/main.css             Base layout / shared variables
-    css/components/*.css     One stylesheet per UI component
-    js/config.js             API/auth globals
-    js/app.js                Main browser orchestration
-    js/components/*.js       Classic-script UI components
-    js/music/*.js            ES-module music player subsystem
-    vendor/                  HLS.js and Remix Icon
   tests/
     test_auth.py             Auth, permissions, route coverage, split CORS behavior
     test_audio.py            Lyrics/parser, embedded tags, transcript, audio API
     test_music_frontend.mjs  Browser parser and runtime API configuration
   dev/
     API.md                   API reference
+    FRONTEND.md              Exhaustive UI feature-to-API reference
     INSTALL.md               Installation and runtime settings
     UPDATE_v3.2.1.md         Current audio/media-dock update notes
     UPDATE_v3.2.2.md         Bug fixes, transcript update, split deployment
@@ -126,7 +124,7 @@ Filey-01/
 ```
 
 The sibling `../MusicPlayer-01/` is not part of the current Filey app. The
-integrated player lives in `static/js/music/`.
+integrated player lives in `frontend/static/js/music/`.
 
 ## 4. Backend ownership map
 
@@ -235,7 +233,7 @@ Change these when category rules, config schema, or storage discovery change.
   - `transcript(file_id, fmt)` returns JSON/LRC/TXT payloads for downloads.
 - `lyrics.py` — canonical row format `[text, speed, delay]`, tolerant JSON-ish
   parsing, plain-text timing estimation, LRC parsing, `to_lrc()`/`to_text()`.
-  Keep this and `static/js/music/lyrics.js` behavior aligned.
+  Keep this and `frontend/static/js/music/lyrics.js` behavior aligned.
 
 ### `backend/photos/`
 
@@ -259,9 +257,13 @@ ffmpeg arguments, and cache cleanup.
 
 ## 5. Frontend ownership map
 
+The exhaustive list of UI surfaces and their API access points is in
+`dev/FRONTEND.md`. Use this section for ownership; use that file when adding or
+auditing a user-visible behavior.
+
 ### Load order and globals
 
-`index.html` loads classic scripts in this order (then modules):
+`frontend/index.html` loads classic scripts in this order (then modules):
 
 `config.js` -> `notify.js` -> `modal.js` -> UI components -> `app.js` ->
 `music/bridge.js` (ES module).
@@ -272,30 +274,30 @@ also use globals via `typeof` checks. There is no npm or bundler.
 
 When adding a component:
 
-1. Create `static/js/components/your_component.js` as a classic global class.
-2. Add a `<script defer>` in `index.html` **before** `app.js` or whichever file
+1. Create `frontend/static/js/components/your_component.js` as a classic global class.
+2. Add a `<script defer>` in `frontend/index.html` **before** `app.js` or whichever file
    uses it.
-3. Add its CSS in `static/css/components/` and link it in `index.html`.
+3. Add its CSS in `frontend/static/css/components/` and link it in `frontend/index.html`.
 4. Instantiate it from `app.js` unless it is self-contained.
 
 When adding a music module:
 
-1. Create `static/js/music/your_module.js` as an ES module.
+1. Create `frontend/static/js/music/your_module.js` as an ES module.
 2. Import it from `player.js`, `bridge.js`, or another music module.
 3. Use `API_BASE` and `apiFetch` for backend calls; use `notify` for user
    feedback.
 
-### `static/js/config.js`
+### `frontend/static/js/config.js`
 
 Owns `API_BASE` (`/api`), `authState`, `isAdmin()`, `setAuthUser()`,
 `clearAuthUser()`, and `apiFetch()`. `apiFetch` adds credentials and the
 `X-CSRF-Token` header for mutating methods, and triggers `onUnauthorized` on
 401 or a notification on 403.
 
-`static/js/config.runtime.js` supplies the runtime API URL used by the static
+`frontend/static/js/config.runtime.js` supplies the runtime API URL used by the static
 UI release.
 
-### `static/js/app.js`
+### `frontend/static/js/app.js`
 
 Owns the application shell and page lifecycle:
 
@@ -313,7 +315,7 @@ Owns the application shell and page lifecycle:
 
 If behavior is "the whole page did X", start here.
 
-### `static/js/components/`
+### `frontend/static/js/components/`
 
 | File | Owns |
 |---|---|
@@ -335,7 +337,7 @@ If behavior is "the whole page did X", start here.
 | `media.js` | Generic photo/video/audio viewer; native playback or HLS fallback |
 | `media_dock.js` | Minimized media cards; `window.mediaDock` global |
 
-### `static/js/music/`
+### `frontend/static/js/music/`
 
 | File | Owns |
 |---|---|
@@ -365,11 +367,11 @@ Music flow:
 
 ### CSS
 
-`static/css/main.css` holds shared layout and variables. Each component has its
-own file under `static/css/components/`; music styles are in
+`frontend/static/css/main.css` holds shared layout and variables. Each component has its
+own file under `frontend/static/css/components/`; music styles are in
 `music_player.css`, `media_dock.css`, `media.css`, and `modal.css`.
 
-Add new CSS to the matching component file and link it in `index.html`. There is
+Add new CSS to the matching component file and link it in `frontend/index.html`. There is
 no CSS build/import pipeline.
 
 ## 6. Data and storage model
@@ -459,10 +461,12 @@ Run from `Filey-01/`:
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 .venv/bin/python3 -m unittest discover -s tests -v
-node --check static/js/app.js
-node --check static/js/music/player.js
-node --check static/js/music/lyrics.js
-node --check static/js/music/editor.js
+node --test tests/test_guide_frontend.mjs tests/test_music_frontend.mjs
+node --check frontend/static/js/app.js
+node --check frontend/static/js/music/player.js
+node --check frontend/static/js/music/lyrics.js
+node --check frontend/static/js/music/editor.js
+node --check frontend/static/js/music/bridge.js
 ```
 
 If `.venv/` is absent, use the system `python3` after installing
@@ -475,6 +479,10 @@ Test ownership:
   relayout confirmation, search/filter composition.
 - `tests/test_audio.py` — lyrics validation/parsing/estimation, LRC offset,
   transcript formats, embedded tags/cover/lyrics, audio API, embedded defaults.
+- `tests/test_app_factory.py` — factory-created app compatibility, route
+  registration, HLS callback binding/shutdown, pointer/public-record shape.
+- `tests/test_installers.py` — install helpers and combined/UI/backend sandbox installs.
+- `tests/test_start_modes.py` — combined, API-only, UI preview and split launch modes.
 
 There is no lint/format configuration in the repo. Match surrounding style.
 Tests use isolated temporary storage and reload `server`; do not point them at
@@ -506,10 +514,14 @@ Release zips are generated; do not hand-edit them. Rebuild with
 | File | Use it for |
 |---|---|
 | `AGENTS.md` | This architecture/task map |
+| `dev/ARCHITECTURE_SURVEY.md` | System-wide current-state survey and refactor constraints |
+| `dev/Next_RESTRUCTURE.md` | Compatibility-preserving restructure target and migration plan |
 | `dev/API.md` | Endpoints, request/response shapes, permissions |
+| `dev/FRONTEND.md` | Every UI feature mapped to its API access point |
 | `dev/INSTALL.md` | Install, first admin, env vars, HLS settings |
 | `dev/UPDATE_v3.2.1.md` | Audio specialization, media dock, embedded defaults |
 | `dev/UPDATE_v3.2.2.md` | Bug fixes, transcript update, split app releases |
+| `dev/METADATA_CLEANING.md` | Planned upload-time metadata stripping behavior and implementation plan |
 | `dev/SPLIT_DEPLOYMENT.md` | Split install/update, CORS, migration and rollback |
 | `FEATURE_QA_ISSUES.md` | Older QA findings and fixes |
 | `release/INSTALL.md` | Release-package copy of install docs |
@@ -520,7 +532,7 @@ Release zips are generated; do not hand-edit them. Rebuild with
 |---|---|---|
 | Add/modify an API route | `server.py` route group | `dev/API.md`, `ROUTE_PERMISSIONS`, route tests |
 | Change permissions/roles | `backend/auth/__init__.py` | `tests/test_auth.py` |
-| Login/session/CSRF behavior | `backend/auth/__init__.py`, `static/js/config.js` | `login.js`, settings users UI |
+| Login/session/CSRF behavior | `backend/auth/__init__.py`, `frontend/static/js/config.js` | `login.js`, settings users UI |
 | Upload flow | `server.py:/api/upload`, `MediaLibrary.add_upload` | `components/upload.js`, audio `ingest_upload` |
 | File index / pointers | `backend/library/media.py` | `server.py` file routes, tests |
 | Library categories/roots | `backend/core/config.py`, `MediaLibrary.set_categories` | `settings.js`, relayout preview, migration |
@@ -535,8 +547,8 @@ Release zips are generated; do not hand-edit them. Rebuild with
 | Generic media viewer | `components/media.js` | `app.js:openMedia`, `media_dock.js` |
 | Settings page | `components/settings.js` | `/api/settings`, `backend/core/config.py` |
 | Users/admin UI | `components/settings.js` users section | `/api/users`, `backend/auth/__init__.py` |
-| App shell/page routing | `static/js/app.js` | `index.html`, navbar/gallery |
-| Add frontend component | `static/js/components/` + `index.html` | matching CSS + `app.js` |
+| App shell/page routing | `frontend/static/js/app.js` | `frontend/index.html`, navbar/gallery |
+| Add frontend component | `frontend/static/js/components/` + `frontend/index.html` | matching CSS + `app.js` + `dev/FRONTEND.md` |
 | Install/update deployment | `deploy/combined/`, `deploy/ui/`, `deploy/backend/` | `dev/INSTALL.md`, `dev/SPLIT_DEPLOYMENT.md` |
 
 ## 13. Current caveats
@@ -546,7 +558,7 @@ Release zips are generated; do not hand-edit them. Rebuild with
 - Do not run combined and API-only services against the same storage directory
   concurrently.
 - The sibling `../MusicPlayer-01/` remains a separate prototype. The complete
-  Filey UI release is built from `index.html` and `static/`, not that prototype.
+  Filey UI release is built from `frontend/index.html` and `frontend/static/`, not that prototype.
 - `release/filey-release.zip` is a generated artifact.
 - `backend-data/` exists for local fallback storage; keep it out of source
   changes.
@@ -560,7 +572,7 @@ Release zips are generated; do not hand-edit them. Rebuild with
 2. Keep route and permission changes synchronized with `dev/API.md` and
    `ROUTE_PERMISSIONS`.
 3. Keep backend and browser lyric parsers aligned.
-4. Update `index.html` for new classic scripts/CSS; music ES modules are
+4. Update `frontend/index.html` for new classic scripts/CSS; music ES modules are
    imported normally.
 5. Add or update tests in `tests/` for behavior changes.
 6. Run the full test suite and `node --check` for changed JS.
