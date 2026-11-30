@@ -96,6 +96,19 @@ deployment and is still packaged by `deploy/combined/build_release.sh`.
   transcript downloads, alongside the media dock and current account setup.
   Management actions are identified as administrator-only.
 
+## Update: frontend feature reference
+
+- `dev/FRONTEND.md` now documents every browser UI surface: startup/auth,
+  routing and navigation, browse/search/sort/filter/pagination, cards and file
+  actions, upload, generic media viewer, media dock, the complete music player
+  and editor, settings, Info/stats, dialogs/drawers/toasts, keyboard behavior,
+  local state, and responsive behavior.
+- Each feature is mapped to its API access point, required permission, request
+  conventions, and source file. The reference also lists API routes that exist
+  but are not invoked by the current UI.
+- `AGENTS.md` links the new reference from its repository map, frontend
+  ownership section, and documentation index.
+
 ## Follow-up issue: split API production readiness
 
 A post-install review of the split deployment found no route, permission, CSRF
@@ -152,7 +165,9 @@ Acceptance criteria:
 `./start.sh -aio` runs the combined app (and remains the default);
 `./start.sh -ui` runs a loopback-only, read-only mock UI preview; and
 `./start.sh -s` starts a loopback-only UI and real API as separate processes.
-See `INSTALL.md` for ports, limitations, and shutdown instructions.
+Local UI and API ports are selected automatically from 9200–9299; explicit
+overrides must use that range. See `INSTALL.md` for limitations and shutdown
+instructions.
 
 Build the combined and split archives from the project directory:
 

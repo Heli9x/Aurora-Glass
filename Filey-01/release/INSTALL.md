@@ -213,20 +213,29 @@ From the application directory, the following foreground modes are available:
 ./start.sh -s    # separate local UI and API processes, using real storage
 ```
 
-The UI-only preview requires Python 3, listens only on `127.0.0.1:9200`, and
+The UI-only preview requires Python 3, listens only on `127.0.0.1`, and
 accepts any non-empty username and password. Its labeled mock library is
 read-only: uploads, edits, media playback, and other unsupported operations
 return an error; no Filey storage or accounts are changed.
 
 Split mode requires the project virtual environment and the same administrator
 account and storage configuration as the combined app. It listens on
-`127.0.0.1:9200` for the UI and `127.0.0.1:9101` for the API, with a local
-same-origin proxy for API requests. Override the ports using `FILEY_UI_PORT`
-and `FILEY_API_PORT`. Both preview modes bind to loopback only and are intended
+available ports in `9200–9299` for the UI and API, with a local same-origin
+proxy for API requests. UI-only mode also selects a free port in this range.
+The launcher prints the selected ports. Override either port using
+`FILEY_UI_PORT` or `FILEY_API_PORT` within the same range; explicitly requested
+ports must be available. Both preview modes bind to loopback only and are intended
 for development, not as production HTTPS deployments. Do not run split mode and
 another Filey server against the same storage simultaneously.
 
 Press Ctrl-C to stop foreground modes, or use `./stop.sh` from another terminal.
+If a port is already in use, inspect its listener with
+`ss -ltnp '( sport >= :9200 and sport <= :9299 )'`. An installed split backend
+uses `filey-backend.service`, not `filey.service`. Stop a service only if it is
+safe to do so, or choose another port, for example
+`FILEY_API_PORT=9299 ./start.sh -s`. A different port does not isolate storage:
+use a separate existing writable `FILEY_STORAGE_DIR` if the installed backend
+must remain running.
 
 ### HTTPS with a reverse proxy
 

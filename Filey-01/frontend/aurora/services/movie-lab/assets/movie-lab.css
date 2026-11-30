@@ -1,0 +1,3 @@
+.movie-row.is-active {
+    box-shadow: inset 0 0 0 1px rgba(142, 215, 255, .65);
+}

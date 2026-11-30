@@ -8,7 +8,7 @@ ARCHIVE="$RELEASE_DIR/filey-ui-release.zip"
 trap 'rm -rf "$STAGE_DIR"' EXIT
 
 mkdir -p "$STAGE_DIR/ui" "$RELEASE_DIR"
-cp -a "$PROJECT_DIR/index.html" "$PROJECT_DIR/static" "$STAGE_DIR/ui/"
+cp -a "$PROJECT_DIR/frontend/index.html" "$PROJECT_DIR/frontend/static" "$PROJECT_DIR/frontend/aurora" "$STAGE_DIR/ui/"
 cp "$PROJECT_DIR/deploy/ui/install.sh" "$PROJECT_DIR/deploy/ui/update.sh" "$STAGE_DIR/"
 cp "$PROJECT_DIR/deploy/common/install_helpers.sh" "$STAGE_DIR/"
 cp "$PROJECT_DIR/dev/SPLIT_DEPLOYMENT.md" "$STAGE_DIR/README-SPLIT.md"

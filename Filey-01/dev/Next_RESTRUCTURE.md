@@ -431,73 +431,77 @@ Before extraction:
 
 **Completed:** `server.py:create_app()` constructs auth, storage, library,
 photo, audio, HLS and cleanup services explicitly and stores them in
-`app.extensions['filey']`. Route decorators now collect route functions so each
-factory-created app can register the same route map with unchanged endpoint
-names. Module globals remain compatibility aliases, and HLS cache callbacks are
-bound to the factory-local library. HLS background threads expose `shutdown()`.
-
-Remaining Phase 1 work:
-
-- Move factory-created services out of mutable module globals once route modules
-  no longer depend on those aliases.
-- Add explicit application-level shutdown beyond HLS thread cleanup.
+`app.extensions['filey']`. HLS cache callbacks are bound to the factory-local
+library. `HlsManager.shutdown()` and `server.shutdown_app()` stop background
+threads. Module globals remain compatibility aliases for installers and reload
+tests; route modules no longer depend on them.
 
 ### Phase 2: Route extraction
 
-- Move route functions into blueprints or route modules.
-- Preserve every endpoint function name used by auth tests.
-- Preserve `ROUTE_PERMISSIONS`.
-- Keep existing URLs and public response fields unchanged.
-- Add route-module tests before moving each route group.
+**Completed:** route functions now live in `backend/api/routes/*.py` and register
+through `backend.api.registry.routes`. `backend/api/context.py` resolves the
+active `FileyRuntime` from `current_app`, preserving endpoint names,
+`ROUTE_PERMISSIONS`, URLs and public response fields. `server.py` remains the
+composition root and keeps helper aliases for compatibility.
 
 ### Phase 3: Kernel service interfaces
 
-- Add explicit interfaces for auth, storage, cache and pointer access.
-- Use thin adapters over current implementations.
-- Pass services through route constructors or application extensions.
-- Avoid framework-independent rewrites before behavior is captured.
+**Completed:** `backend/kernel/services.py` defines `FileyRuntime`, `AuthPolicy`,
+`StorageService`, `PointerRepository`, `CacheService` and `HlsJobRuntime`.
+`backend/kernel/adapters.py` provides thin adapters over the current auth,
+config, media, photos and HLS implementations. Tests verify that shared routes
+use each factory app's runtime rather than module globals.
 
 ### Phase 4: Capability registry
 
-- Register audio, photo and movie capabilities in the composition root.
-- Associate capabilities with media types and operations.
-- Expose internal discovery only.
-- Do not change public routes yet.
+**Completed:** `backend/capabilities/registry.py` provides manifests, registry
+operations and `CapabilityError`. `backend/capabilities/builtins.py` registers
+`filey.audio`, `filey.photo`, `filey.movie` and `filey.cleanup`. `/api/discovery`
+exposes only descriptive capability metadata.
 
 ### Phase 5: API dispatch
 
-- Extract request validation and response helpers.
-- Dispatch capability operations behind existing route URLs.
-- Preserve route authorization and public response fields.
-- Add capability contract tests.
+**Completed:** existing audio, photo, movie/HLS and cleanup routes dispatch
+through capabilities while preserving route authorization, URLs, status codes
+and response fields. Route coverage, auth matrix and audio API tests continue to
+pass unchanged.
 
 ### Phase 6: Media repository boundary
 
-- Introduce the pointer repository interface.
-- Keep JSON as the current implementation.
-- Centralize source resolution and cache invalidation.
-- Add partial-failure and relayout tests.
+**Completed:** routes use `PointerRepositoryAdapter` for pointer lookup, public
+records, source resolution, uploads, scans, updates, deletes, search, sorting,
+filtering and pagination. HLS and photo routes receive cache roots through
+`CacheServiceAdapter`.
+
+Remaining Phase 6 work:
+
+- Add explicit partial-failure and compensation tests for multi-step relayout
+  and asset deletion.
 
 ### Phase 7: Cache and HLS extraction
 
-- Separate cache allocation from HLS job orchestration.
-- Define HLS lifecycle and shutdown contracts.
-- Preserve process-local threads initially.
-- Characterize restart recovery and cancellation.
+**Completed:** `HlsJobRuntimeAdapter` separates HLS job lifecycle calls from
+cache directory access. `HlsManager` remains in-process with pause, resume,
+cancel, clear, playlist readiness, cache retention and shutdown behavior.
+
+Remaining Phase 7 work:
+
+- Characterize restart recovery and crash cleanup before considering external
+  workers.
 
 ### Phase 8: Audio UI capability pilot
 
-- Keep the existing generic player and music bridge.
-- Register an audio UI capability with the browser shell.
-- Introduce capability navigation and manifest loading.
-- Preserve direct `/stream`, `/cover`, `/lyrics` and transcript behavior.
-- Leave third-party UI loading disabled.
+**Completed:** `frontend/static/js/capabilities.js` loads discovery metadata and
+owns UI capability registration/dispatch. `frontend/static/js/music/ui_capability.js`
+registers `filey.audio.ui`; `bridge.js` imports it while preserving the existing
+music bridge and direct `/stream`, `/cover`, `/lyrics` and transcript behavior.
+Third-party UI loading remains disabled.
 
 ### Phase 9: Remaining media UIs
 
-- Integrate photo and movie/HLS UI behavior as capabilities.
-- Preserve generic media-player behavior.
-- Remove only old bridges that have complete replacements and tests.
+**Completed:** `capabilities.js` registers generic photo and movie UI capabilities
+that delegate to the existing `MediaPlayer`. No old bridge or global component
+was removed.
 
 ### Phase 10: Third-party support
 
@@ -529,10 +533,12 @@ After every backend extraction phase, run at least:
 PYTHONDONTWRITEBYTECODE=1 .venv/bin/python3 -m unittest discover -s tests -v
 node --test tests/test_guide_frontend.mjs tests/test_music_frontend.mjs
 node --check frontend/static/js/app.js
+node --check frontend/static/js/capabilities.js
 node --check frontend/static/js/music/player.js
 node --check frontend/static/js/music/lyrics.js
 node --check frontend/static/js/music/editor.js
 node --check frontend/static/js/music/bridge.js
+node --check frontend/static/js/music/ui_capability.js
 ```
 
 ## 14. Non-goals
@@ -570,3 +576,165 @@ The revised target is a modular monolith:
 
 This structure improves separability without discarding the working storage,
 auth, deployment and media behavior already present in Filey.
+
+## 16. MediaService hub proposal
+
+Status: hub skeleton implemented; later phases remain proposed. The additive
+facade is constructed in `server.py:create_app()` and exposed through
+`runtime().media_service`, but route adapters still use the existing aliases.
+This section refines the modular-monolith target above without changing the
+public API contract.
+
+### Rationale
+
+`MediaLibrary` currently owns the pointer index and category/storage rules, but
+specialized services already depend on it from several directions. Audio writes
+pointer fields through the library and owns user assets, photo derivatives use
+library cache paths, HLS receives cache roots through callbacks over the same
+library, and cleanup orchestrates pointer, photo and HLS cleanup separately.
+Multi-step operations such as upload, scan, update, delete, relayout and cleanup
+are coordinated in route adapters or capability wrappers.
+
+The proposed separation is:
+
+- `MediaLibrary` remains the library/infrastructure manager for directories,
+  files, UUID pointers, source resolution, indexing, upload/scan/relayout
+  primitives and public records.
+- A new `MediaService` becomes the in-process hub that owns and coordinates
+  specialized engines while preserving the library's management role.
+- Specialized engines implement bounded media behavior and are invoked through
+  the hub or existing capability contracts, never as arbitrary plugins.
+
+### Target shape
+
+```text
+API routes / capability dispatch
+  -> FileyRuntime.media_service
+      -> MediaLibrary       pointers, categories, source resolution, indexing
+      -> AudioService       music metadata, cover, lyrics, transcript
+      -> PhotoService       image views and thumbnails
+      -> VideoService       HLS job wrapper over HlsManager
+      -> MediaCacheService  cache roots, invalidation and cleanup policy
+      -> CleanupService     fan-out across library and subservices
+```
+
+Music remains inside `AudioService`; a separate `MusicService` is not part of
+this phase. The `PhotoService` name is retained for compatibility even when it
+is described conceptually as the image engine. `VideoService` wraps
+`HlsManager`; it does not absorb ffmpeg process management or rewrite HLS
+scheduling.
+
+Decisions:
+
+- Introduce a new `MediaService` facade rather than overloading `MediaLibrary`.
+- Keep `MediaLibrary` as the manager of library state and file operations.
+- Keep the existing capability IDs, route names, permissions and response
+  shapes. The hub is internal orchestration, not a new public API.
+- Keep dynamic third-party engines out of scope.
+
+### Hub boundary
+
+`MediaService` is constructed in `server.py:create_app()` and exposed as
+`app.extensions['filey']['media_service']` and `runtime().media_service`.
+Existing keys such as `media`, `pointers`, `cache`, `photos`, `audio`, `jobs`,
+`cleanup` and `capabilities` remain stable compatibility aliases.
+
+The hub should expose explicit properties for `library`, `audio`, `photos`,
+`video`, `cache` and `cleanup`, plus shared orchestration methods:
+
+- `ingest_upload()`, `scan()`, `update()`, `delete()`
+- `relayout_category()`, `set_categories()`
+- `public_record()`, `resolve_source()`
+- `clean()`, `health()`, `shutdown()`
+
+Subservices should implement only the lifecycle hooks they need: `invalidate`,
+`remove`, `cleanup`, `health` and `shutdown`. The hub checks for the hook before
+calling it; it does not require every engine to be a cache or job service.
+
+### Ownership rules
+
+- **MediaLibrary:** pointer reads/writes, public record assembly, category
+  registry, managed/linked source semantics, upload/scan/relayout primitives,
+  search/filter/sort/pagination and source resolution.
+- **AudioService:** pointer `audio`/`embedded`/`assets` fields, embedded scans,
+  cover/lyrics assets, duration, transcript export and music upload ingest.
+  It remains the single music specialization.
+- **PhotoService:** derived WebP full images and thumbnails under cache roots
+  supplied by `MediaCacheService`.
+- **VideoService:** HLS tracks, playlist readiness, status, pause/resume/cancel
+  and cache removal by delegating to `HlsManager`.
+- **MediaCacheService:** cache root allocation, invalidation and cleanup policy.
+  It must not own pointer business data. Audio cover/lyrics assets are user
+  data, not disposable cache.
+- **CleanupService:** hub-level fan-out to library, image, video, audio and cache
+  cleanup hooks. It must never delete assets belonging to active records.
+
+### Lifecycle flows
+
+The first migration should preserve current behavior before adding compensation:
+
+- Upload: `MediaLibrary.add_upload()` then `AudioService.ingest_upload()` for
+  music records.
+- Scan: `MediaLibrary.scan()` then `AudioService.sync_all()` for music.
+- Update: `MediaLibrary.update()` then `AudioService.set_metadata()` for music.
+- Delete: `MediaLibrary.delete()` then `VideoService.remove()` and
+  `AudioService.remove_assets()`, preserving today's cleanup order.
+- Relayout/category changes: library relayout, then rebind cache roots and
+  invalidate affected photo/HLS derivatives.
+- Cleanup: library missing-pointer cleanup, then subservice cache/asset cleanup
+  scoped to deleted or missing records.
+
+After these flows are characterized, add explicit compensation or retry behavior
+where partial failures currently leave inconsistent derived state.
+
+### Migration phases
+
+1. **Characterization.** Add tests for current upload, scan, update, delete,
+   relayout, cleanup, shutdown, public-record audio fields and partial-failure
+   behavior. Complete the remaining Phase 6 and Phase 7 tests above first.
+2. **Hub skeleton — implemented.** `backend/media/service.py` provides the
+   facade, `server.py:create_app()` constructs it, `FileyRuntime` exposes it, and
+   all old aliases remain unchanged. No route behavior changes were made.
+3. **Cache extraction.** Move cache-root allocation into `MediaCacheService`;
+   have `MediaLibrary` delegate its cache-path methods. Update photo, HLS and
+   cleanup consumers to use the cache service without changing paths.
+4. **Audio enrichment extraction.** Move the audio effective-field merge out of
+   `MediaLibrary` into an `AudioService` provider while preserving the exact
+   public-record shape.
+5. **Lifecycle orchestration.** Move upload, scan, update, delete, relayout and
+   cleanup coordination into `MediaService`; update route adapters to call the
+   hub while keeping capability dispatch and permissions unchanged.
+6. **Video wrapper.** Add `VideoService` around `HlsManager` and update
+   `HlsJobRuntimeAdapter` to delegate through it. Keep HLS threads, cache
+   markers, shutdown and split-deployment behavior intact.
+7. **Cleanup fan-out.** Replace the current thin cleanup orchestration with
+   subservice hooks, including safe audio-asset cleanup for deleted records.
+8. **Documentation and verification.** Update `AGENTS.md`, `dev/BACKEND.md`,
+   `dev/ARCHITECTURE_SURVEY.md` and this plan after each implemented phase.
+
+### Validation gates
+
+Do not advance a hub phase unless all existing gates pass:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python3 -m unittest discover -s tests -v
+node --test tests/test_guide_frontend.mjs tests/test_music_frontend.mjs
+node --check frontend/static/js/app.js
+node --check frontend/static/js/capabilities.js
+node --check frontend/static/js/music/player.js
+node --check frontend/static/js/music/lyrics.js
+node --check frontend/static/js/music/editor.js
+node --check frontend/static/js/music/bridge.js
+node --check frontend/static/js/music/ui_capability.js
+```
+
+Add regression coverage for hub wiring, per-app isolation, compatibility aliases,
+cache-root rebinding, audio public-field equivalence, lifecycle hook ordering,
+cleanup safety, HLS shutdown and partial-failure compensation.
+
+### Non-goals
+
+This phase does not introduce a database, distributed queue, external workers,
+plugin execution, containers, a frontend rewrite, a separate `MusicService`, a
+new public capability ID, or a pointer schema change. Those require separate
+evidence and compatibility plans.

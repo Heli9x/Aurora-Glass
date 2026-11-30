@@ -76,6 +76,18 @@ class AppFactoryTests(unittest.TestCase):
             self.assertIn(Path(second), second_cache.parents)
             self.assertNotEqual(first_cache, second_cache)
 
+    def test_shared_routes_use_each_app_runtime(self):
+        with tempfile.TemporaryDirectory(prefix='filey-factory-runtime-a-') as first, \
+                tempfile.TemporaryDirectory(prefix='filey-factory-runtime-b-') as second:
+            first_app, _ = make_app(self, first, config={'platform_name': 'First'})
+            second_app, _ = make_app(self, second, config={'platform_name': 'Second'})
+
+            first_response = first_app.test_client().get('/api/health')
+            second_response = second_app.test_client().get('/api/health')
+
+            self.assertEqual(first_response.get_json()['service'], 'First')
+            self.assertEqual(second_response.get_json()['service'], 'Second')
+
     def test_hls_background_threads_stop_on_shutdown(self):
         with tempfile.TemporaryDirectory(prefix='filey-factory-shutdown-') as tmp:
             flask_app, services = make_app(self,tmp)
@@ -87,6 +99,17 @@ class AppFactoryTests(unittest.TestCase):
             for thread in threads:
                 self.assertFalse(thread.is_alive())
             del flask_app
+
+    def test_application_shutdown_stops_runtime_jobs(self):
+        with tempfile.TemporaryDirectory(prefix='filey-shutdown-app-') as tmp:
+            flask_app, services = make_app(self,tmp)
+            threads = list(services['hls']._threads)
+            self.assertTrue(any(thread.is_alive() for thread in threads))
+
+            server.shutdown_app(flask_app)
+
+            for thread in threads:
+                self.assertFalse(thread.is_alive())
 
 
 class PointerCompatibilityTests(unittest.TestCase):

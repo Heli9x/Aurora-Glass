@@ -69,15 +69,15 @@ preview only and does not exercise the real backend.
 
 ## 3. Main source boundaries
 
-### `server.py`: composition root and HTTP monolith
+### `server.py`: composition root
 
-`server.py` is more than an entry point. It owns application construction,
-storage discovery, service construction, route registration, request helpers,
-static/API serving and mutation auditing. `create_app()` now performs
-construction and stores the active services in `app.extensions['filey']`; the
-module globals remain compatibility aliases used by the current route functions.
+`server.py` is the entry point and dependency-injection root. It owns application
+construction, storage discovery, service construction, capability registration,
+route registration and mutation auditing. `create_app()` stores the active
+services and interfaces in `app.extensions['filey']`; module globals remain
+compatibility aliases for reload-based tests and deployment helpers.
 
-Its module-level service objects include:
+Its active service container includes:
 
 | Object | Domain |
 |---|---|
@@ -87,11 +87,15 @@ Its module-level service objects include:
 | `audio` | Music metadata, covers, lyrics and transcripts |
 | `hls` | HLS conversion jobs and caches |
 | `cleanup` | Missing index entries and stale cache cleanup |
+| `runtime` | Current app-scoped `FileyRuntime` |
+| `auth_policy`, `storage`, `pointers`, `cache`, `jobs` | Kernel interfaces bound to current implementations |
+| `capabilities` | Built-in capability registry and dispatch |
 
-The module is both the dependency-injection root and the route layer. All HTTP
-routes live in this file, including cross-cutting route-policy checks. Domain
-objects are not Flask-aware by design, but `server.py` contains significant
-HTTP-specific orchestration and response shaping.
+HTTP route adapters now live in `backend/api/routes/`, with shared endpoint names
+and response shapes. They resolve active services through
+`backend.api.context.runtime()` instead of module globals. Capability manifests
+describe built-in audio, photo, movie and cleanup dispatch without exposing
+implementation paths or loading third-party code.
 
 At import time `server.py` calls `create_app()` once. Storage selection,
 configuration loading, service construction and cache migration occur inside
@@ -390,12 +394,12 @@ Any significant change should preserve or explicitly migrate these invariants:
 
 The largest architectural risks are:
 
-- **Monolithic `server.py`:** route schemas, composition, auth, cache migration
-  and domain orchestration are coupled in one module.
+- **Compatibility globals in `server.py`:** composition, auth and cache migration
+  are explicit, but module aliases remain for reload-based tests and installers.
 - **Full pointer-file scans:** listing and search scale with filesystem and
   JSON-record count.
-- **Import-time global state:** reloadability, test isolation and startup
-  initialization are coupled to module behavior.
+- **Import-time startup:** importing `server` still creates the default app once,
+  so startup must stay side-effect-safe.
 - **File-based coordination:** concurrent process safety is absent and backup
   consistency requires stopping or otherwise coordinating writers.
 - **Local thread jobs:** HLS conversion, cancellation and recovery depend on
@@ -413,11 +417,14 @@ A significant refactor should proceed incrementally rather than replacing every
 layer at once:
 
 1. Extract application factories and move import-time globals behind explicit
-   initialization.
+   initialization. **Completed in Phase 1.**
 2. Split `server.py` route modules or blueprints while preserving endpoint names.
+   **Completed in Phase 2.**
 3. Introduce repository/service interfaces around pointer reads and writes.
+   **Completed in Phase 3/6 with thin adapters.**
 4. Add a schema and migration mechanism for pointer/configuration JSON.
 5. Separate jobs from domain operations for HLS and cleanup.
+   **Job lifecycle interface completed in Phase 7; HLS remains in-process.**
 6. Define explicit source-of-truth and consistency boundaries for managed,
    linked and external media.
 7. Preserve the REST contract before changing browser state or components.
@@ -425,6 +432,15 @@ layer at once:
    restoration.
 9. Only then evaluate a database, queue, object storage or distributed worker
    architecture.
+
+The next decomposition is a `MediaService` hub: `MediaLibrary` keeps
+pointer/index and file-management duties, while audio, image, video/HLS, cache
+and cleanup engines become hub-managed subservices. The additive hub skeleton is
+now constructed in `server.py:create_app()` and exposed through
+`runtime().media_service`; route adapters still use existing aliases. The
+ownership rules, compatibility invariants and remaining phase gates are
+documented in
+[`Next_RESTRUCTURE.md`](Next_RESTRUCTURE.md#16-mediaservice-hub-proposal).
 
 The safest migration preserves UUID identity, pointer compatibility and route
 names until data and HTTP clients can be migrated independently. A

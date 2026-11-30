@@ -8,19 +8,22 @@ For installation, HTTPS, and service management, see the
 ## Architecture
 
 The backend is a Flask application in [`server.py`](../server.py). Its
-`create_app()` factory resolves storage, constructs domain services, and
-registers routes. Importing the module calls the factory once for compatibility;
-`app.extensions['filey']` holds the active service container. Route handlers
-validate requests and call the services under [`backend/`](../backend/); the
-frontend talks to those routes under `/api`.
+`create_app()` factory resolves storage, constructs domain services, registers
+built-in capabilities and route adapters. Importing the module calls the factory
+once for compatibility; `app.extensions['filey']` holds the active service
+container. Route handlers in `backend/api/routes/` validate requests and dispatch
+to capabilities or domain services under [`backend/`](../backend/); the frontend
+talks to those routes under `/api`.
 
 ```text
 Browser / API client
        |
        | session cookie, CSRF header for authenticated mutations
        v
-server.py: Flask routes and auth hooks
+server.py: Flask app, auth hooks, composition root
        |
+       +-- backend/api/routes: HTTP adapters and capability dispatch
+       +-- kernel adapters: auth policy, storage, pointers, cache, jobs
        +-- auth: accounts, permissions, sessions, audit
        +-- library: index, search, scans, uploads, cleanup
        +-- audio: metadata, covers, lyrics
@@ -41,16 +44,27 @@ see [local testing](#local-development).
 
 | Component | Responsibility |
 |---|---|
-| [`server.py`](../server.py) | Flask app, service initialization, request handlers and mutation audit hook |
+| [`server.py`](../server.py) | Flask app, service initialization, capability registration, route registration and mutation audit hook |
+| [`backend/api/`](../backend/api/) | Route registry, current-app runtime lookup, shared request helpers and HTTP adapters |
+| [`backend/kernel/`](../backend/kernel/) | `FileyRuntime` interfaces and thin adapters over current services |
+| [`backend/capabilities/`](../backend/capabilities/) | Built-in capability manifests, registry and audio/photo/movie/cleanup implementations |
 | [`backend/auth/`](../backend/auth/) | User store, password hashing, session cookies, CSRF, permissions, rate limiting and account CLI |
 | [`backend/core/config.py`](../backend/core/config.py) | Storage settings, categories, validation and HLS settings |
 | [`backend/core/paths.py`](../backend/core/paths.py) | Native media-directory discovery |
 | [`backend/library/media.py`](../backend/library/media.py) | Library index, managed and linked files, scans and uploads |
+| [`backend/media/service.py`](../backend/media/service.py) | MediaService hub skeleton and compatibility orchestration facade |
 | [`backend/library/search.py`](../backend/library/search.py) | Search matching |
 | [`backend/library/migrate.py`](../backend/library/migrate.py), [`cleanup.py`](../backend/library/cleanup.py) | Cache migration and cleanup of missing records and stale caches |
 | [`backend/audio/`](../backend/audio/) | Music tags, embedded metadata, cover art, lyrics parsing and transcripts |
 | [`backend/photos/`](../backend/photos/) | Photo views and thumbnails |
 | [`backend/video/hls_project26.py`](../backend/video/hls_project26.py) | ffmpeg/ffprobe integration, HLS jobs, resource limits and cache |
+
+`MediaService` is now constructed as an additive hub over `MediaLibrary`, audio,
+photo, video/HLS, cache and cleanup services while preserving runtime aliases
+and the API contract. It is exposed as `app.extensions['filey']['media_service']`
+and `runtime().media_service`; route adapters still use the existing aliases.
+The ownership rules, migration phases and validation gates are recorded in
+[`Next_RESTRUCTURE.md`](Next_RESTRUCTURE.md#16-mediaservice-hub-proposal).
 
 ## Local development
 

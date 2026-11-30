@@ -1,4 +1,5 @@
 import { FileyMusicPlayer } from './player.js';
+import './ui_capability.js';
 
 const INSTALL_KEY = '__fileyMusicBridgeInstalled';
 

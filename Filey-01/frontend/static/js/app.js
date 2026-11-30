@@ -855,7 +855,7 @@ function buildGuideSections(){
             description: 'Find platform details, API information, and customization options.',
             body: [
                 { icon: 'ri-service-line', title: 'Platform', text: PLATFORM_NAME },
-                { icon: 'ri-command-line', title: 'API version', text: '1.0' },
+                { icon: 'ri-command-line', title: 'API version', text: '1.1' },
                 { icon: 'ri-link', title: 'Endpoints', text: '/api/health, /api/discovery, /api/files, /api/settings, /api/stats' },
                 { icon: 'ri-settings-3-line', title: 'Customize', text: 'Open the Settings page to adjust the name, storage, and your defaults.' }
             ]

@@ -23,7 +23,7 @@ class Element {
 }
 
 test('guide cards open dialogs with live stats and close controls', async () => {
-    const source = await readFile(new URL('../static/js/components/guide.js', import.meta.url), 'utf8');
+    const source = await readFile(new URL('../frontend/static/js/components/guide.js', import.meta.url), 'utf8');
     const context = createContext({ document: { createElement: (tag) => new Element(tag) } });
     runInContext(source, context);
     const guide = runInContext('new Guide()', context);
@@ -62,7 +62,7 @@ test('guide cards open dialogs with live stats and close controls', async () => 
 });
 
 test('info guide covers music, account setup, and custom library statistics', async () => {
-    const source = await readFile(new URL('../static/js/app.js', import.meta.url), 'utf8');
+    const source = await readFile(new URL('../frontend/static/js/app.js', import.meta.url), 'utf8');
     const start = source.indexOf('function buildGuideSections(){');
     const end = source.indexOf('\nfunction flattenStats(', start);
     assert.ok(start >= 0 && end > start, 'guide builder must be present');
@@ -79,4 +79,6 @@ test('info guide covers music, account setup, and custom library statistics', as
     assert.ok(accounts.body.some((row) => /installer prompts/.test(row.text)));
     const storage = sections.find((section) => section.title === 'Storage');
     assert.ok(storage.body.some((row) => row.stat === 'count.models'));
+    const about = sections.find((section) => section.title === 'About');
+    assert.ok(about.body.some((row) => row.title === 'API version' && row.text === '1.1'));
 });

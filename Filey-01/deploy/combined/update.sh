@@ -91,7 +91,7 @@ fi
 BACKUP_DIR="$INSTALL_DIR.bak-$(date +%Y%m%d%H%M%S)"
 echo ">> Backing up current app code to $BACKUP_DIR"
 mkdir -p "$BACKUP_DIR"
-for item in server.py backend static index.html requirements.txt start.sh stop.sh dev_server.py; do
+for item in server.py backend frontend requirements.txt start.sh stop.sh dev_server.py; do
     [[ -e "$INSTALL_DIR/$item" ]] && cp -a "$INSTALL_DIR/$item" "$BACKUP_DIR/"
 done
 

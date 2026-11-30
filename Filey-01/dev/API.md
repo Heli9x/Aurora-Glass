@@ -1,7 +1,10 @@
 # Filey API Reference
 
-Covers Filey v3.2.2. The source of truth is the route definitions in
-`server.py` and `ROUTE_PERMISSIONS` in `backend/auth/__init__.py`.
+Covers Filey v3.3. The app release version is independent of the API contract
+version, currently `1.1`. The source of truth is the route definitions in
+`backend/api/routes/`, registered by `server.py`, and `ROUTE_PERMISSIONS` in
+`backend/auth/__init__.py`. For architecture, storage, configuration and
+development setup, see the [backend guide](BACKEND.md).
 
 ## Conventions
 
@@ -35,11 +38,16 @@ Covers Filey v3.2.2. The source of truth is the route definitions in
 |---|---|---|
 | GET | `/` | Serves the web app in combined mode; API-only mode returns JSON service status |
 | GET | `/api/health` | `{status, service, platform_name, api_version}` |
-| GET | `/api/discovery` | `{name, service, platform_name, api_version, root, files_path}` |
+| GET | `/api/discovery` | `{name, service, platform_name, api_version, root, files_path, capabilities}` |
 | POST | `/api/auth/login` | Body `{username, password}`. `200 {user, csrf_token}`, `401` bad credentials, `429` rate limited (`Retry-After`), `503` setup required |
 | POST | `/api/auth/logout` | `{success: true}` |
 | GET | `/api/auth/me` | `200 {user, csrf_token}` or `401 {error, setup_required}` |
 | POST | `/api/auth/setup` | First admin only. Body `{token, username, password}`. `201 {user}`, `403` bad token, `409` already set up |
+
+Each `capabilities` entry contains `id`, `version`, `media_types`,
+`mime_patterns`, `operations`, `required_permissions` and `available`. Manifests
+are descriptive only and do not expose implementation paths. Built-in IDs are
+`filey.audio`, `filey.photo`, `filey.movie` and `filey.cleanup`.
 
 ## Files (`files.read`)
 

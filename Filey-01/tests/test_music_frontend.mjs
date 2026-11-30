@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { runInContext, createContext } from 'node:vm';
 import test from 'node:test';
 
-const source = await readFile(new URL('../static/js/music/lyrics.js', import.meta.url), 'utf8');
+const source = await readFile(new URL('../frontend/static/js/music/lyrics.js', import.meta.url), 'utf8');
 const lyrics = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 
 test('LRC offset and per-line timing survive editor conversion', () => {
@@ -29,7 +29,7 @@ test('malformed Lyrica rows are rejected rather than silently dropped', () => {
 });
 
 test('static UI uses its runtime API URL, credentials and CSRF header', async () => {
-    const configSource = await readFile(new URL('../static/js/config.js', import.meta.url), 'utf8');
+    const configSource = await readFile(new URL('../frontend/static/js/config.js', import.meta.url), 'utf8');
     let request;
     const context = createContext({
         window: { FILEY_API_BASE: 'https://api.example.test/api/' },
@@ -46,4 +46,34 @@ test('static UI uses its runtime API URL, credentials and CSRF header', async ()
     assert.equal(request[0], 'https://api.example.test/api/files');
     assert.equal(request[1].credentials, 'include');
     assert.equal(request[1].headers.get('X-CSRF-Token'), 'csrf-token');
+});
+
+test('frontend capability client loads discovery and dispatches built-in viewers', async () => {
+    const capabilitySource = await readFile(new URL('../frontend/static/js/capabilities.js', import.meta.url), 'utf8');
+    const opened = [];
+    const context = createContext({
+        window: {},
+        document: { readyState: 'complete' },
+        API_BASE: '/api',
+        apiFetch: async (path) => {
+            assert.equal(path, '/api/discovery');
+            return { ok: true, json: async () => ({ capabilities: [{ id: 'filey.audio', version: '1.0' }] }) };
+        },
+        MediaPlayer: class {
+            open(file){
+                opened.push(file);
+                return file.id;
+            }
+        },
+    });
+    runInContext(capabilitySource, context);
+    const capabilities = context.window.FileyCapabilities;
+    await capabilities.load();
+
+    assert.deepEqual(capabilities.server().map(item => item.id), ['filey.audio']);
+    assert.equal(capabilities.supports('photos', 'viewer.open'), true);
+    assert.equal(capabilities.supports('music', 'viewer.open'), false);
+    assert.equal(capabilities.resolve('photos', 'viewer.open').id, 'filey.photo.ui');
+    assert.equal(capabilities.open({ id: 'photo-1', type: 'photos' }), 'photo-1');
+    assert.deepEqual(opened, [{ id: 'photo-1', type: 'photos' }]);
 });

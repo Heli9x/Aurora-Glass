@@ -9,9 +9,9 @@ UI and API-only releases are also available; see `dev/SPLIT_DEPLOYMENT.md`.
 
 ## 1. Thirty-second overview
 
-- `server.py` is the entry point, Flask app factory, service container, and route
-  registry. `create_app()` constructs services; module globals remain compatibility
-  aliases.
+- `server.py` is the entry point, Flask app factory, and composition root.
+  `create_app()` constructs services and capability registry; module globals remain
+  compatibility aliases. HTTP routes live in `backend/api/routes/`.
 - `frontend/index.html` loads the UI and every CSS/JS file explicitly. There is no
   bundler, package manager, or build step for the frontend.
 - `frontend/static/js/app.js` is the browser-side orchestrator. It owns page state,
@@ -38,14 +38,16 @@ UI and API-only releases are also available; see `dev/SPLIT_DEPLOYMENT.md`.
 Browser
   frontend/index.html
     -> config.js          API_BASE, apiFetch, authState, isAdmin
+    -> capabilities.js   UI capability registration and dispatch
     -> app.js             page state, navbar, gallery, upload, settings, auth boot
-    -> music/bridge.js    installs FileyMusicPlayer for music records
+    -> music/bridge.js    installs FileyMusicPlayer and audio UI capability
          | fetch() with session cookie + X-CSRF-Token
          v
 server.py (Flask)
   auth.before_request     session, CSRF, setup-required checks
   @auth.require(...)      endpoint permission enforcement
-  route handlers          call domain services
+  backend/api/routes/*    HTTP request/response adapters
+  capability dispatch     filey.audio/photo/movie/cleanup operations
          |
          +--> MediaLibrary     pointer index, uploads, scans, categories, search
          +--> AudioService     music tags, covers, lyrics, transcripts
@@ -72,20 +74,25 @@ container:
 | `CONFIG`, `PLATFORM_NAME` | `backend/core/config.py` | Branding and active settings |
 | `auth_store` | `auth.init_app()` | User store, sessions, CSRF, audit |
 | `media` | `MediaLibrary` | File index and category registry |
+| `media_service` | `backend.media.MediaService` | Hub skeleton over library/audio/photo/video/cache/cleanup |
 | `photos` | `PhotoService` | WebP and thumbnail generation |
 | `audio` | `AudioService` | Music metadata, cover, lyrics, transcript |
 | `hls` | `HlsManager` | On-demand ffmpeg/HLS jobs and caches |
 | `cleanup` | `CleanupService` | Index/cache cleanup |
+| `runtime` | `backend.kernel.FileyRuntime` | Active app-scoped service container |
+| `auth_policy`, `storage`, `pointers`, `cache`, `jobs` | `backend.kernel.adapters` | Service interfaces bound to current implementations |
+| `capabilities` | `backend.capabilities.CapabilityRegistry` | Built-in capability manifests and dispatch |
 
-Because these are module globals, tests set `FILEY_STORAGE_DIR` and call
-`importlib.reload(server)` (`tests/test_auth.py:load_app`). Keep startup free of
-side effects that cannot survive a reload.
+Routes resolve services through `backend.api.context.runtime()`, so shared route
+modules use the current Flask app rather than module globals. Tests set
+`FILEY_STORAGE_DIR` and call `importlib.reload(server)` (`tests/test_auth.py:load_app`).
+Keep startup free of side effects that cannot survive a reload.
 
 ## 3. Repository map
 
 ```text
 Filey-01/
-  server.py                  Flask app, service globals, all routes, __main__
+  server.py                  Flask app, service globals, routes, __main__
   frontend/
     index.html               UI shell and explicit CSS/JS load order
     static/                  Browser JS, CSS and vendored assets
@@ -96,12 +103,20 @@ Filey-01/
   deploy/backend/            API-only backend install, update and release scripts
   FEATURE_QA_ISSUES.md       Older QA issue log
   backend/
+    api/registry.py          Shared Flask route registry
+    api/context.py           Current-app runtime lookup for route modules
+    api/routes/*             HTTP adapters: system, auth, users, settings, libraries, files, audio, hls
+    capabilities/registry.py Built-in capability manifests and dispatch
+    capabilities/builtins.py Audio/photo/movie/cleanup capability implementations
+    kernel/services.py       FileyRuntime and service interfaces
+    kernel/adapters.py       Thin adapters over current implementations
     core/config.py           Categories, config file, storage/HLS validation
     core/paths.py            OS-native media folder discovery
     library/media.py         MediaLibrary: pointer index and category logic
     library/search.py        Search term parsing/matching
     library/migrate.py       Legacy cache migration
     library/cleanup.py       Missing records and stale cache cleanup
+    media/service.py         MediaService hub skeleton and orchestration facade
     auth/__init__.py         Users, sessions, CSRF, audit, permissions, CLI
     audio/service.py         AudioService and embedded metadata
     audio/lyrics.py          Lyrics row parsing and rendering
@@ -110,7 +125,10 @@ Filey-01/
   tests/
     test_auth.py             Auth, permissions, route coverage, split CORS behavior
     test_audio.py            Lyrics/parser, embedded tags, transcript, audio API
-    test_music_frontend.mjs  Browser parser and runtime API configuration
+    test_app_factory.py      Factory-created app compatibility, route registration, HLS callbacks/shutdown, pointer shape
+    test_capabilities.py     Capability registry, builtins, discovery payload
+    test_media_service.py    Hub wiring, compatibility aliases and delegation order
+    test_music_frontend.mjs  Browser parser, runtime API configuration, capability client
   dev/
     API.md                   API reference
     FRONTEND.md              Exhaustive UI feature-to-API reference
@@ -135,29 +153,31 @@ Owns:
 - App creation, static serving, optional CORS/proxy setup.
 - Storage discovery and construction of `auth_store`, `media`, `photos`,
   `audio`, `hls`, `cleanup`.
-- All `/api/...` routes and the `/` UI route.
-- Request-side helpers: `categories_payload()`, `categories_for_config()`,
-  `category_relayout_preview()`, `hls_settings_payload()`.
+- Service container, capability registration and route registration.
+- Compatibility aliases for helpers such as `categories_payload()`,
+  `categories_for_config()`, `category_relayout_preview()` and
+  `hls_settings_payload()`.
 - Mutation audit hook: `audit_mutations()` after each successful mutating
   request.
+- `shutdown_app()` for application-level service shutdown.
 - `__main__` development/production server start (`FILEY_PORT`, `FILEY_HOST`).
 
 Route groups, in source order:
 
-| Area | Routes start around | Notes |
+| Area | Module | Notes |
 |---|---|---|
-| UI / health / discovery | `/`, `/api/health`, `/api/discovery` | Public |
-| Auth | `/api/auth/*` | Login/logout/me/setup |
-| Users | `/api/users*` | `users.manage` |
-| Settings | `/api/settings` | Admin settings; clients get trimmed read |
-| Categories | `/api/categories*` | Create/delete/scan libraries |
-| Audio indexing | `/api/library/audio/*` | Facets and rescan |
-| Stats/files/search | `/api/stats`, `/api/files`, `/api/search` | Listing + metadata |
-| Upload/maintenance | `/api/upload`, `/api/clean`, `/api/library/migrate` | Multipart upload; cleanup; cache migration |
-| File content | `/api/files/<id>/{view,thumbnail,stream,preview,download}` | Range/static responses |
-| File editing | `PATCH/DELETE /api/files/<id>` | Rename, move category, delete |
-| Music assets | `/api/files/<id>/cover*`, `/lyrics*`, `/lyrics/transcript` | Cover, lyrics, transcript |
-| HLS | `/api/files/<id>/hls/*`, `/api/hls/*` | Conversion jobs and segments |
+| UI / health / discovery | `api/routes/system.py` | Public; discovery includes capability metadata |
+| Auth | `api/routes/auth.py` | Login/logout/me/setup |
+| Users | `api/routes/users.py` | `users.manage` |
+| Settings | `api/routes/settings.py` | Admin settings; clients get trimmed read |
+| Categories | `api/routes/libraries.py` | Create/delete/scan libraries |
+| Audio indexing | `api/routes/libraries.py` | Facets and rescan |
+| Stats/files/search | `api/routes/files.py` | Listing + metadata |
+| Upload/maintenance | `api/routes/files.py` | Multipart upload; cleanup; cache migration |
+| File content | `api/routes/files.py` | Range/static responses |
+| File editing | `api/routes/files.py` | Rename, move category, delete |
+| Music assets | `api/routes/audio.py` | Cover, lyrics, transcript |
+| HLS | `api/routes/hls.py` | Conversion jobs and segments |
 
 When adding/changing a route, also update:
 
@@ -166,6 +186,31 @@ When adding/changing a route, also update:
 3. `tests/test_auth.py` route-coverage expectations, if the route matrix
    changes.
 4. Any frontend caller and its error handling.
+
+### `backend/api/`
+
+- `registry.py` — `RouteRegistry`, shared `routes` decorators, endpoint-safe
+  registration. `create_app()` registers the collected route map.
+- `context.py` — `runtime()`, `capability()`; reads `current_app.extensions['filey']`.
+- `helpers.py` — request-side helpers shared by route modules, including
+  `known_file_id()` and payload builders.
+- `routes/*` — Flask HTTP adapters grouped by area. Keep endpoint function names
+  stable because `ROUTE_PERMISSIONS` and tests use them.
+
+### `backend/kernel/`
+
+- `services.py` — `FileyRuntime` plus `AuthPolicy`, `StorageService`,
+  `PointerRepository`, `CacheService` and `HlsJobRuntime` interfaces.
+- `adapters.py` — thin adapters over existing auth, config, media and HLS
+  implementations. Do not rewrite domain modules to satisfy an interface.
+
+### `backend/capabilities/`
+
+- `registry.py` — capability manifests, registry lookup and discovery payloads.
+  Manifests are descriptive data and never execute third-party code.
+- `builtins.py` — in-process audio, photo, movie and cleanup capability classes.
+  Existing routes dispatch capability operations while auth and response shape
+  stay in the API layer.
 
 ### `backend/core/`
 
@@ -265,8 +310,8 @@ auditing a user-visible behavior.
 
 `frontend/index.html` loads classic scripts in this order (then modules):
 
-`config.js` -> `notify.js` -> `modal.js` -> UI components -> `app.js` ->
-`music/bridge.js` (ES module).
+`config.js` -> `notify.js` -> `modal.js` -> UI components ->
+`capabilities.js` -> `app.js` -> `music/bridge.js` (ES module).
 
 Classic scripts share global names (`Modal`, `notify`, `apiFetch`, `MediaPlayer`,
 `MediaDock`, `ContextMenu`, etc.). Music modules import each other directly but
@@ -287,6 +332,16 @@ When adding a music module:
 3. Use `API_BASE` and `apiFetch` for backend calls; use `notify` for user
    feedback.
 
+### `frontend/aurora/`
+
+Aurora Hub is a separate frontend shell served by the same virtual server as
+the static UI. `frontend/aurora/index.html` loads `config.runtime.js`,
+`config.js`, and the `aurora/static/js/hub.js` ES module. The Hub owns
+navigation, `/services/<id>/...` deep links, auth display, capability filtering,
+and subservice activation. Subservice modules live under
+`frontend/aurora/static/js/subservices/` and render into Hub-owned DOM; do not
+use iframes. See `dev/AURORA_HUB.md` before adding a subservice.
+
 ### `frontend/static/js/config.js`
 
 Owns `API_BASE` (`/api`), `authState`, `isAdmin()`, `setAuthUser()`,
@@ -296,6 +351,13 @@ Owns `API_BASE` (`/api`), `authState`, `isAdmin()`, `setAuthUser()`,
 
 `frontend/static/js/config.runtime.js` supplies the runtime API URL used by the static
 UI release.
+
+### `frontend/static/js/capabilities.js`
+
+Owns `window.FileyCapabilities`: loads `/api/discovery`, stores descriptive server
+capability metadata, registers built-in UI capabilities for photo and movie
+viewers, and resolves/dispatches by media type and operation. It delegates to the
+existing `MediaPlayer` global; it does not load third-party code.
 
 ### `frontend/static/js/app.js`
 
@@ -342,6 +404,7 @@ If behavior is "the whole page did X", start here.
 | File | Owns |
 |---|---|
 | `bridge.js` | Installs `FileyMusicPlayer`; overrides `MediaPlayer.open()` for `type === 'music'` |
+| `ui_capability.js` | Registers `filey.audio.ui` with `window.FileyCapabilities` |
 | `player.js` | Music dialog layout, queue loading, fullscreen, transcript menu, dock registration, track changes |
 | `editor.js` | Multi-step audio editor: tags, cover, lyrics, timing, upload/save |
 | `lyrics.js` | LRC/plain/JSON parsing, timing estimation, canonical rows, `Lyrics` view/scroll/seek |
@@ -355,7 +418,8 @@ If behavior is "the whole page did X", start here.
 Music flow:
 
 1. `app.js` calls `media.open(file)`.
-2. `bridge.js` intercepts music and calls `FileyMusicPlayer.open(file)`.
+2. `bridge.js` intercepts music and calls `FileyMusicPlayer.open(file)`;
+   `ui_capability.js` also registers `filey.audio.ui` for capability dispatch.
 3. `player.open()` loads up to 500 music records from `/api/files`, builds tracks
    with `toTrack()`, and sets the `Playlist`.
 4. `Playlist` emits a track change; `player` updates profile, theme, lyrics, and
@@ -461,13 +525,20 @@ Run from `Filey-01/`:
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 .venv/bin/python3 -m unittest discover -s tests -v
-node --test tests/test_guide_frontend.mjs tests/test_music_frontend.mjs
+node --test tests/test_guide_frontend.mjs tests/test_music_frontend.mjs tests/test_aurora_frontend.mjs
 node --check frontend/static/js/app.js
+node --check frontend/static/js/capabilities.js
 node --check frontend/static/js/music/player.js
 node --check frontend/static/js/music/lyrics.js
 node --check frontend/static/js/music/editor.js
 node --check frontend/static/js/music/bridge.js
+node --check frontend/static/js/music/ui_capability.js
+node --check frontend/aurora/static/js/hub.js
+node --check frontend/aurora/static/js/subservices/movie_lab.js
 ```
+
+`./start.sh -aurora` and `./start.sh -aurora-split` exercise the Hub preview and
+split routes.
 
 If `.venv/` is absent, use the system `python3` after installing
 `requirements.txt`.
@@ -481,8 +552,10 @@ Test ownership:
   transcript formats, embedded tags/cover/lyrics, audio API, embedded defaults.
 - `tests/test_app_factory.py` — factory-created app compatibility, route
   registration, HLS callback binding/shutdown, pointer/public-record shape.
+- `tests/test_capabilities.py` — capability registry, builtins, discovery payload.
 - `tests/test_installers.py` — install helpers and combined/UI/backend sandbox installs.
-- `tests/test_start_modes.py` — combined, API-only, UI preview and split launch modes.
+- `tests/test_start_modes.py` — combined, API-only, UI preview, Aurora preview/split and split launch modes.
+- `tests/test_aurora_frontend.mjs` — Aurora manifests, deep-link parsing, capability filtering and Movie Lab rendering.
 
 There is no lint/format configuration in the repo. Match surrounding style.
 Tests use isolated temporary storage and reload `server`; do not point them at
@@ -515,7 +588,7 @@ Release zips are generated; do not hand-edit them. Rebuild with
 |---|---|
 | `AGENTS.md` | This architecture/task map |
 | `dev/ARCHITECTURE_SURVEY.md` | System-wide current-state survey and refactor constraints |
-| `dev/Next_RESTRUCTURE.md` | Compatibility-preserving restructure target and migration plan |
+| `dev/Next_RESTRUCTURE.md` | Compatibility-preserving restructure target, migration plan and MediaService hub proposal/status |
 | `dev/API.md` | Endpoints, request/response shapes, permissions |
 | `dev/FRONTEND.md` | Every UI feature mapped to its API access point |
 | `dev/INSTALL.md` | Install, first admin, env vars, HLS settings |
@@ -523,6 +596,7 @@ Release zips are generated; do not hand-edit them. Rebuild with
 | `dev/UPDATE_v3.2.2.md` | Bug fixes, transcript update, split app releases |
 | `dev/METADATA_CLEANING.md` | Planned upload-time metadata stripping behavior and implementation plan |
 | `dev/SPLIT_DEPLOYMENT.md` | Split install/update, CORS, migration and rollback |
+| `dev/AURORA_HUB.md` | Aurora frontend hub architecture, URL map and subservice contract |
 | `FEATURE_QA_ISSUES.md` | Older QA findings and fixes |
 | `release/INSTALL.md` | Release-package copy of install docs |
 
@@ -530,11 +604,14 @@ Release zips are generated; do not hand-edit them. Rebuild with
 
 | Task | Start here | Then check |
 |---|---|---|
-| Add/modify an API route | `server.py` route group | `dev/API.md`, `ROUTE_PERMISSIONS`, route tests |
+| Add/modify an API route | `backend/api/routes/*` | `dev/API.md`, `ROUTE_PERMISSIONS`, route tests |
 | Change permissions/roles | `backend/auth/__init__.py` | `tests/test_auth.py` |
+| Add/change a capability | `backend/capabilities/registry.py`, `backend/capabilities/builtins.py` | `tests/test_capabilities.py`, route dispatch, `capabilities.js` |
+| Add/change a kernel service | `backend/kernel/services.py`, `backend/kernel/adapters.py` | `server.py:create_app`, route modules |
+| Plan/implement the MediaService hub | `dev/Next_RESTRUCTURE.md` §16 | `server.py:create_app`, `backend/media/service.py`, `backend/kernel/`, route adapters, hub tests |
 | Login/session/CSRF behavior | `backend/auth/__init__.py`, `frontend/static/js/config.js` | `login.js`, settings users UI |
-| Upload flow | `server.py:/api/upload`, `MediaLibrary.add_upload` | `components/upload.js`, audio `ingest_upload` |
-| File index / pointers | `backend/library/media.py` | `server.py` file routes, tests |
+| Upload flow | `backend/api/routes/files.py`, `MediaLibrary.add_upload` | `components/upload.js`, audio `ingest_upload` |
+| File index / pointers | `backend/library/media.py` | `backend/api/routes/files.py`, tests |
 | Library categories/roots | `backend/core/config.py`, `MediaLibrary.set_categories` | `settings.js`, relayout preview, migration |
 | Search/filter/sort | `backend/library/search.py`, `MediaLibrary.filter_records` | `app.js`, `gallery.js`, API docs |
 | Photos/thumbnails | `backend/photos/service.py`, `/view`,`/thumbnail` | `components/media.js`, `card.js` |
@@ -549,12 +626,15 @@ Release zips are generated; do not hand-edit them. Rebuild with
 | Users/admin UI | `components/settings.js` users section | `/api/users`, `backend/auth/__init__.py` |
 | App shell/page routing | `frontend/static/js/app.js` | `frontend/index.html`, navbar/gallery |
 | Add frontend component | `frontend/static/js/components/` + `frontend/index.html` | matching CSS + `app.js` + `dev/FRONTEND.md` |
+| Add Aurora subservice | `frontend/aurora/static/js/subservices/` + `dev/AURORA_HUB.md` | manifests, `hub.js`, capability data, `tests/test_aurora_frontend.mjs` |
 | Install/update deployment | `deploy/combined/`, `deploy/ui/`, `deploy/backend/` | `dev/INSTALL.md`, `dev/SPLIT_DEPLOYMENT.md` |
 
 ## 13. Current caveats
 
 - Split deployment uses the same API/domain source packaged without static
   assets; set `FILEY_API_ONLY=1` and an explicit CORS origin allow-list.
+- Aurora Hub is frontend-owned and keeps backend routing frozen; subservices use
+  Filey API 1.1 and must not use iframes or dynamic third-party code.
 - Do not run combined and API-only services against the same storage directory
   concurrently.
 - The sibling `../MusicPlayer-01/` remains a separate prototype. The complete
@@ -565,6 +645,13 @@ Release zips are generated; do not hand-edit them. Rebuild with
 - The music subsystem is a bridge over the generic media viewer, not the primary
   `app.js` flow. When music behavior changes, check both `bridge.js` and
   `components/media.js`.
+- `server.py` module globals are compatibility aliases; route code should use
+  `backend.api.context.runtime()` instead.
+- Capability manifests are built-in descriptive data only; dynamic third-party
+  capability code is not supported.
+- `MediaService` is currently a hub skeleton exposed through
+  `runtime().media_service`; route adapters still call the existing aliases until
+  lifecycle migration is explicitly completed.
 
 ## 14. Agent checklist
 

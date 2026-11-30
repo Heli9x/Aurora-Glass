@@ -3,9 +3,10 @@
 The combined `filey-release.zip` remains the reference deployment. The split
 releases are additive:
 
-- `filey-ui-release.zip` contains `index.html`, `static/`, and separate static
-  install/update scripts. Serve the installed directory with any HTTPS static
-  web server.
+- `filey-ui-release.zip` contains `frontend/index.html`, `frontend/static/`, and
+  `frontend/aurora/`, packaged at the UI root as `index.html`, `static/`, and
+  `aurora/`, with separate static install/update scripts. Serve the installed
+  directory with any HTTPS static web server.
 - `filey-backend-release.zip` contains `server.py`, the `backend/` package,
   Python requirements, and separate API-backend install/update scripts. Its
   service runs with `FILEY_API_ONLY=1` and does not serve the UI.
@@ -75,12 +76,27 @@ same storage before installing against that storage.
 After successful migration, the combined app can be retired as a separate,
 explicit maintenance action.
 
+## Aurora Hub
+
+The static UI also ships the Aurora Hub shell under `aurora/`. Configure the
+static host to rewrite `/`, `/hub`, and known `/services/<id>/...` paths to
+`aurora/index.html`. The compatibility Filey UI remains reachable from the
+installed root; Aurora owns all `/services/...` deep links and mounts subservice
+modules directly, without iframes. Hub assets use `/aurora/static/...`, and a
+subservice may reserve `/services/<id>/assets/...`. All API calls keep using the
+configured `FILEY_API_BASE` value through the shared `apiFetch` wrapper.
+
+For local development, `./start.sh -aurora` serves the Hub with mock data, and
+`./start.sh -aurora-split` starts the Hub beside a real API-only backend. See
+`dev/AURORA_HUB.md` for the subservice manifest and lifecycle contract.
+
 ## Contract checks
 
 The Python suite exercises the API-only root response, absence of static file
-serving, credentialed CORS, cross-origin session-cookie attributes, and the
-shared API responses. The UI lyric parser regression checks can run with:
+serving, credentialed CORS, cross-origin session-cookie attributes, the shared
+API responses, and Aurora preview/split routing. The frontend regression checks
+can run with:
 
 ```bash
-node --test tests/test_music_frontend.mjs
+node --test tests/test_music_frontend.mjs tests/test_aurora_frontend.mjs
 ```
